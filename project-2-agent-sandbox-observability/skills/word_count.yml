@@ -1,0 +1,16 @@
+name: word_count
+description: Cuenta palabras de un texto o de /work/input.txt.
+image: agent-hf-runtime:local
+command: ["/opt/agent-tools/word_count.py", "{{text}}"]
+inputs:
+  text:
+    type: string
+    default: ""
+    max_length: 5000
+policy:
+  network: none
+  timeout_seconds: 20
+  memory: 512m
+  cpus: 1
+  read_only_rootfs: true
+  workdir: /work

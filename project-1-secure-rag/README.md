@@ -1,0 +1,100 @@
+# Proyecto 1 — Secure RAG con FastAPI + Qdrant + Hugging Face
+
+API de Retrieval-Augmented Generation para preguntar sobre documentos internos. Está diseñada para mostrar buenas prácticas de MLOps y seguridad: despliegue reproducible, egress offline, citas de fuentes, métricas Prometheus, dashboard Grafana y tests.
+
+## Arquitectura
+
+```text
+Cliente -> FastAPI /ask
+              |-> Guardrails básicos
+              |-> SentenceTransformer embeddings
+              |-> Qdrant vector search
+              |-> Prompt con contexto citado
+              |-> Qwen/Qwen2.5-1.5B-Instruct local
+              |-> Respuesta + fuentes + métricas
+```
+
+## Modelos por defecto
+
+- LLM: `Qwen/Qwen2.5-1.5B-Instruct`
+- Embeddings: `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
+
+El contenedor de producción se ejecuta con `HF_HUB_OFFLINE=1` y `TRANSFORMERS_OFFLINE=1`. Primero descarga los modelos con `make pull-models`.
+
+## Arranque rápido en WSL2
+
+```bash
+cd project-1-secure-rag
+cp .env.example .env
+make setup
+make pull-models
+make up
+```
+
+En otra terminal:
+
+```bash
+make ingest
+make ask QUESTION="¿Cuál es la política de devoluciones?"
+```
+
+Servicios:
+
+- API: `http://localhost:8000`
+- Métricas: `http://localhost:8000/metrics`
+- Prometheus: `http://localhost:9090`
+- Grafana: `http://localhost:3000` (`admin/admin`)
+- Qdrant: interno en Docker, `http://qdrant:6333`
+
+## Tests
+
+```bash
+make test
+make lint
+```
+
+Test de egress real dentro del contenedor:
+
+```bash
+make security-egress
+```
+
+## Publicar como repo GitHub
+
+```bash
+cd project-1-secure-rag
+git init
+git add .
+git commit -m "Secure RAG with Hugging Face and Qdrant"
+gh repo create TU_USUARIO/secure-rag-hf-qdrant --source=. --private --push
+```
+
+## Publicar demo en Hugging Face Spaces
+
+Spaces Docker ejecuta un único contenedor, por eso el demo usa Qdrant local mode en `/data/qdrant` en vez de `docker-compose`.
+
+```bash
+export HF_TOKEN="hf_xxx"
+python scripts/hf_upload_space.py --repo-id TU_USUARIO/secure-rag-hf-qdrant-space --private false
+```
+
+Tras subirlo, en Settings del Space define secrets/variables si quieres cambiar modelos:
+
+```text
+LLM_MODEL=Qwen/Qwen2.5-1.5B-Instruct
+EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+QDRANT_MODE=local
+```
+
+## Notas de portfolio
+
+Incluye en el README final capturas de:
+
+1. `/ask` devolviendo fuentes.
+2. Prometheus/Grafana con latencia y número de preguntas.
+3. Test de egress fallando correctamente cuando intenta salir a Internet.
+
+
+### Validaciones locales
+
+La fragmentación rechaza tamaños no positivos y solapamientos negativos o mayores o iguales al tamaño. Las importaciones de los modelos se realizan al utilizarlos, por lo que las pruebas con dobles no cargan PyTorch ni Transformers.

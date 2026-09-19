@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import torch
+import typer
+from peft import PeftModel
+from transformers import DataCollatorForLanguageModeling, Trainer, TrainingArguments, set_seed
+
+from lora_domain_adapter.config import load_config
+from lora_domain_adapter.data import load_jsonl_dataset, tokenize_dataset
+from lora_domain_adapter.model_utils import attach_lora, load_base_model, load_tokenizer
+
+cli = typer.Typer()
+
+
+@cli.command()
+def main(config: str = typer.Option(..., "--config", "-c")) -> None:
+    cfg = load_config(config)
+    set_seed(int(cfg.get("seed", 42)))
+
+    output_dir = Path(cfg["output_dir"])
+    adapter_dir = output_dir / "adapter"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    tokenizer = load_tokenizer(cfg["model_name"])
+    dataset = load_jsonl_dataset(cfg["train_file"])
+    split = dataset.train_test_split(test_size=float(cfg.get("test_size", 0.1)), seed=int(cfg.get("seed", 42)))
+
+    tokenized_train = tokenize_dataset(
+        split["train"], tokenizer, system_prompt=cfg["system_prompt"], max_seq_length=int(cfg["max_seq_length"])
+    )
+    tokenized_eval = tokenize_dataset(
+        split["test"], tokenizer, system_prompt=cfg["system_prompt"], max_seq_length=int(cfg["max_seq_length"])
+    )
+
+    model = load_base_model(cfg["model_name"], load_in_4bit=bool(cfg.get("load_in_4bit", True)))
+    model = attach_lora(model, cfg)
+    model.print_trainable_parameters()
+
+    args = TrainingArguments(
+        output_dir=str(output_dir / "checkpoints"),
+        num_train_epochs=float(cfg["num_train_epochs"]),
+        per_device_train_batch_size=int(cfg["per_device_train_batch_size"]),
+        gradient_accumulation_steps=int(cfg["gradient_accumulation_steps"]),
+        learning_rate=float(cfg["learning_rate"]),
+        weight_decay=float(cfg["weight_decay"]),
+        warmup_ratio=float(cfg["warmup_ratio"]),
+        logging_steps=int(cfg["logging_steps"]),
+        save_steps=int(cfg["save_steps"]),
+        eval_steps=int(cfg["eval_steps"]),
+        eval_strategy="steps",
+        save_strategy="steps",
+        fp16=bool(cfg.get("fp16", torch.cuda.is_available())),
+        bf16=bool(cfg.get("bf16", False)),
+        report_to=[],
+        remove_unused_columns=False,
+        optim="paged_adamw_8bit" if bool(cfg.get("load_in_4bit", True)) else "adamw_torch",
+    )
+
+    trainer = Trainer(
+        model=model,
+        args=args,
+        train_dataset=tokenized_train,
+        eval_dataset=tokenized_eval,
+        data_collator=DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False),
+    )
+    trainer.train()
+    trainer.save_model(str(adapter_dir))
+    tokenizer.save_pretrained(str(adapter_dir))
+    Path(adapter_dir / "training_config.yaml").write_text(Path(config).read_text(encoding="utf-8"), encoding="utf-8")
+    print(f"Adapter guardado en {adapter_dir}")
+
+
+if __name__ == "__main__":
+    cli()

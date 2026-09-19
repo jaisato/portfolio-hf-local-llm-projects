@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from datasets import Dataset
+
+
+def load_jsonl_dataset(path: str | Path) -> Dataset:
+    from datasets import load_dataset
+    ds = load_dataset("json", data_files=str(path), split="train")
+    required = {"instruction", "output"}
+    missing = required - set(ds.column_names)
+    if missing:
+        raise ValueError(f"Faltan columnas requeridas: {missing}")
+    return ds
+
+
+def build_chat_text(example: dict[str, Any], tokenizer, system_prompt: str) -> str:
+    for field in ("instruction", "output"):
+        if not isinstance(example.get(field), str) or not example[field].strip():
+            raise ValueError(f"{field} debe ser texto no vacío")
+    user_content = example["instruction"].strip()
+    if example.get("input"):
+        user_content += "\n\nContexto del cliente:\n" + str(example["input"]).strip()
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_content},
+        {"role": "assistant", "content": str(example["output"]).strip()},
+    ]
+    try:
+        return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=False, enable_thinking=False)
+    except TypeError:
+        return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
+
+
+def tokenize_dataset(ds: Dataset, tokenizer, *, system_prompt: str, max_seq_length: int) -> Dataset:
+    def to_text(example):
+        return {"text": build_chat_text(example, tokenizer, system_prompt)}
+
+    def tok(batch):
+        tokenized = tokenizer(batch["text"], truncation=True, max_length=max_seq_length)
+        tokenized["labels"] = [ids.copy() for ids in tokenized["input_ids"]]
+        return tokenized
+
+    text_ds = ds.map(to_text, remove_columns=[])
+    return text_ds.map(tok, batched=True, remove_columns=text_ds.column_names)

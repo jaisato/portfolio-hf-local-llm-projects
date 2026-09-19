@@ -1,0 +1,83 @@
+# Setup local: Windows 11 Pro + WSL2 + Docker + Hugging Face
+
+## 1. Validar WSL2 y GPU
+
+En PowerShell como usuario normal:
+
+```powershell
+wsl --update
+wsl --status
+```
+
+Entra a Ubuntu/WSL2:
+
+```powershell
+wsl
+```
+
+Dentro de WSL2:
+
+```bash
+nvidia-smi
+```
+
+No instales drivers NVIDIA Linux dentro de WSL2. El driver Windows expone CUDA dentro de WSL2.
+
+## 2. Validar Docker Desktop con GPU
+
+En Docker Desktop activa: `Settings > General > Use the WSL 2 based engine` y en `Settings > Resources > WSL Integration` habilita tu distro.
+
+Dentro de WSL2:
+
+```bash
+docker version
+docker compose version
+docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
+```
+
+## 3. Herramientas base en WSL2
+
+```bash
+sudo apt update
+sudo apt install -y git git-lfs make curl build-essential python3.11 python3.11-venv python3-pip
+
+git lfs install
+python3.11 --version
+```
+
+## 4. Hugging Face CLI
+
+```bash
+python3.11 -m pip install --user -U huggingface_hub
+export PATH="$HOME/.local/bin:$PATH"
+hf --help
+hf auth login
+```
+
+Crea un token con permisos de escritura en Hugging Face y guárdalo como variable local cuando lo necesites:
+
+```bash
+export HF_TOKEN="hf_xxx"
+```
+
+## 5. GitHub CLI opcional
+
+```bash
+sudo apt install -y gh
+gh auth login
+```
+
+## 6. Convención de rutas
+
+Guarda cachés y repos dentro del filesystem de WSL2, no en `/mnt/c`, para evitar I/O lento:
+
+```bash
+mkdir -p ~/code ~/hf-cache
+export HF_HOME=~/hf-cache
+```
+
+Puedes añadirlo a `~/.bashrc`:
+
+```bash
+echo 'export HF_HOME=$HOME/hf-cache' >> ~/.bashrc
+```

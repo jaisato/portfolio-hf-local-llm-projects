@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import argparse
+import shutil
+import tempfile
+from pathlib import Path
+
+from huggingface_hub import HfApi
+
+ROOT = Path(__file__).resolve().parents[1]
+
+SPACE_README = """---
+title: Agent Sandbox Observability Demo
+emoji: 🧪
+colorFrom: gray
+colorTo: blue
+sdk: docker
+app_port: 7860
+---
+
+# Agent Sandbox Observability Demo
+
+Demo en modo `SANDBOX_BACKEND=mock`. La ejecución Docker real se demuestra localmente con Docker Desktop/WSL2.
+"""
+
+SPACE_DOCKERFILE = """FROM python:3.11-slim
+ENV PYTHONDONTWRITEBYTECODE=1 \\
+    PYTHONUNBUFFERED=1 \\
+    PIP_NO_CACHE_DIR=1 \\
+    SANDBOX_BACKEND=mock \\
+    PLANNER_BACKEND=rule \\
+    API_PORT=7860
+WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY app ./app
+COPY skills ./skills
+RUN pip install -U pip && pip install -e .
+EXPOSE 7860
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "7860"]
+"""
+
+
+def stage_space() -> Path:
+    tmp = Path(tempfile.mkdtemp(prefix="agent-sandbox-space-"))
+    for name in ["app", "skills"]:
+        shutil.copytree(ROOT / name, tmp / name)
+    shutil.copy2(ROOT / "pyproject.toml", tmp / "pyproject.toml")
+    shutil.copy2(ROOT / "README.md", tmp / "PROJECT_README.md")
+    (tmp / "README.md").write_text(SPACE_README, encoding="utf-8")
+    (tmp / "Dockerfile").write_text(SPACE_DOCKERFILE, encoding="utf-8")
+    return tmp
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo-id", required=True)
+    parser.add_argument("--private", default="true", choices=["true", "false"])
+    args = parser.parse_args()
+    api = HfApi()
+    api.create_repo(repo_id=args.repo_id, repo_type="space", space_sdk="docker", private=args.private == "true", exist_ok=True)
+    api.upload_folder(repo_id=args.repo_id, repo_type="space", folder_path=str(stage_space()))
+    print(f"Subido Space demo: {args.repo_id}")
+
+
+if __name__ == "__main__":
+    main()

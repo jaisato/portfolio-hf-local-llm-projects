@@ -1,0 +1,16 @@
+name: sentiment_es
+description: Analiza sentimiento de texto español usando un pipeline Hugging Face.
+image: agent-hf-runtime:local
+command: ["/opt/agent-tools/sentiment.py", "{{text}}"]
+inputs:
+  text:
+    type: string
+    default: ""
+    max_length: 2000
+policy:
+  network: none
+  timeout_seconds: 90
+  memory: 4g
+  cpus: 2
+  read_only_rootfs: true
+  workdir: /work

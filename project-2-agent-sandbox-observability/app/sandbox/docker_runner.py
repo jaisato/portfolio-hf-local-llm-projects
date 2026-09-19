@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import docker
+
+from app.models import Plan, RunResult
+from app.sandbox.policy import ContainerPolicy, resolve_work_dir
+from app.skill_registry import Skill
+
+
+class DockerSandboxRunner:
+    def __init__(self, *, work_dir: str | Path = "work", policy: ContainerPolicy | None = None) -> None:
+        self.client = docker.from_env()
+        self.work_dir = resolve_work_dir(work_dir)
+        self.policy = policy or ContainerPolicy()
+
+    def render_command(self, skill: Skill, inputs: dict[str, str]) -> list[str]:
+        rendered = []
+        for part in skill.command:
+            value = part
+            for name, spec in skill.inputs.items():
+                raw = inputs.get(name, spec.get("default", ""))
+                max_len = int(spec.get("max_length", 2000))
+                if len(raw) > max_len:
+                    raise ValueError(f"Input {name} excede max_length={max_len}")
+                value = value.replace("{{" + name + "}}", raw)
+            rendered.append(value)
+        return rendered
+
+    def run(self, skill: Skill, plan: Plan) -> RunResult:
+        self.policy.validate(skill)
+        command = self.render_command(skill, plan.inputs)
+        timeout = int(skill.policy.get("timeout_seconds", 30))
+        memory = str(skill.policy.get("memory", "512m")).lower()
+        cpus = float(skill.policy.get("cpus", 1))
+        started = time.perf_counter()
+        container = None
+        try:
+            container = self.client.containers.run(
+                image=skill.image,
+                command=command,
+                detach=True,
+                network_disabled=True,
+                read_only=bool(skill.policy.get("read_only_rootfs", True)),
+                cap_drop=["ALL"],
+                security_opt=["no-new-privileges:true"],
+                user="1000:1000",
+                mem_limit=memory,
+                nano_cpus=int(cpus * 1_000_000_000),
+                working_dir=skill.policy.get("workdir", "/work"),
+                volumes={str(self.work_dir): {"bind": "/work", "mode": "rw"}},
+                tmpfs={"/tmp": "rw,noexec,nosuid,size=64m"},
+            )
+            result = container.wait(timeout=timeout)
+            logs = container.logs(stdout=True, stderr=True).decode("utf-8", errors="replace")
+            exit_code = int(result.get("StatusCode", 1))
+            stdout = logs if exit_code == 0 else ""
+            stderr = "" if exit_code == 0 else logs
+        except Exception as exc:  # noqa: BLE001 - sandbox boundary
+            exit_code = 124
+            stdout = ""
+            stderr = str(exc)
+        finally:
+            if container is not None:
+                try:
+                    container.remove(force=True)
+                except Exception:
+                    pass
+        return RunResult(
+            plan=plan,
+            exit_code=exit_code,
+            stdout=stdout,
+            stderr=stderr,
+            duration_seconds=time.perf_counter() - started,
+            backend="docker",
+        )
+
+
+class MockSandboxRunner:
+    def run(self, skill: Skill, plan: Plan) -> RunResult:
+        started = time.perf_counter()
+        return RunResult(
+            plan=plan,
+            exit_code=0,
+            stdout=f"MOCK: ejecutaría {skill.name} con inputs={plan.inputs}",
+            stderr="",
+            duration_seconds=time.perf_counter() - started,
+            backend="mock",
+        )

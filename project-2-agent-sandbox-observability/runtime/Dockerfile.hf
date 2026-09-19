@@ -1,0 +1,16 @@
+FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+WORKDIR /opt/agent-tools
+COPY runtime/requirements-runtime.txt /tmp/requirements-runtime.txt
+RUN pip install -U pip && pip install -r /tmp/requirements-runtime.txt
+
+# Pre-cache the public sentiment model during image build so runtime can run with network_disabled=True.
+RUN python - <<'PY'
+from transformers import pipeline
+pipeline("sentiment-analysis", model="nlptown/bert-base-multilingual-uncased-sentiment")
+print("Cached sentiment model")
+PY
+COPY tools /opt/agent-tools
+RUN useradd -m -u 1000 sandbox
+USER sandbox
+ENTRYPOINT ["python"]

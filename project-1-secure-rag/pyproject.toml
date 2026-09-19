@@ -1,0 +1,51 @@
+[project]
+name = "secure-rag-hf-qdrant"
+version = "0.1.0"
+description = "Secure RAG API with FastAPI, Qdrant, Prometheus and Hugging Face models"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "pydantic>=2.8",
+  "pydantic-settings>=2.4",
+  "qdrant-client>=1.11",
+  "sentence-transformers>=3.0",
+  "transformers>=4.51",
+  "accelerate>=1.0",
+  "bitsandbytes>=0.45; platform_system == 'Linux'",
+  "torch>=2.3",
+  "prometheus-client>=0.20",
+  "prometheus-fastapi-instrumentator>=7.0",
+  "structlog>=24.0",
+  "python-dotenv>=1.0",
+  "pypdf>=4.3",
+  "typer>=0.12",
+  "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.2",
+  "pytest-mock>=3.14",
+  "ruff>=0.6",
+  "mypy>=1.10",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]

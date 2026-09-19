@@ -1,0 +1,60 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Env / secrets (only the examples are versioned)
+.env
+.env.*
+*.env
+!.env.example
+!.env.*.example
+!*.env.example
+
+# Data: ignored by default at any depth. Only tiny fixtures that the code and
+# tests depend on are versioned explicitly (plus .gitkeep/README placeholders).
+**/data/**
+!**/data/**/
+!**/data/**/.gitkeep
+!**/data/README.md
+!project-1-secure-rag/data/docs/*.md
+!project-3-lora-domain-adapter-es/data/raw/ecommerce_es_seed.jsonl
+
+# HF / models / outputs
+hf-cache/
+models/
+outputs/
+storage/
+checkpoints/
+adapter-out/
+wandb/
+mlruns/
+*.safetensors
+*.bin
+*.pt
+
+# Docker / local data
+qdrant_storage/
+.qdrant/
+chroma_db/
+.langfuse-db/
+grafana_storage/
+prometheus_data/
+work/tmp/
+
+# Logs
+*.log
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

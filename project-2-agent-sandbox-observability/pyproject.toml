@@ -1,0 +1,44 @@
+[project]
+name = "agent-sandbox-observability"
+version = "0.1.0"
+description = "Sandboxed agent runner with OpenTelemetry and Hugging Face planner"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "docker>=7.1",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "pydantic>=2.8",
+  "pydantic-settings>=2.4",
+  "pyyaml>=6.0",
+  "typer>=0.12",
+  "rich>=13.7",
+  "opentelemetry-api>=1.25",
+  "opentelemetry-sdk>=1.25",
+  "opentelemetry-exporter-otlp-proto-grpc>=1.25",
+  "transformers>=4.51",
+  "accelerate>=1.0",
+  "bitsandbytes>=0.45; platform_system == 'Linux'",
+  "torch>=2.3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.2", "pytest-mock>=3.14", "ruff>=0.6", "mypy>=1.10"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]

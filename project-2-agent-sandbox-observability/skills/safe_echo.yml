@@ -1,0 +1,16 @@
+name: safe_echo
+description: Devuelve texto de forma segura para demo.
+image: agent-hf-runtime:local
+command: ["/opt/agent-tools/safe_echo.py", "{{text}}"]
+inputs:
+  text:
+    type: string
+    default: ""
+    max_length: 2000
+policy:
+  network: none
+  timeout_seconds: 15
+  memory: 256m
+  cpus: 1
+  read_only_rootfs: true
+  workdir: /work

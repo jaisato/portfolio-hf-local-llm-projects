@@ -1,0 +1,2 @@
+Este archivo de ejemplo vive en /work dentro del contenedor sandbox.
+Puedes sustituirlo por datos temporales de una tarea.
