@@ -51,6 +51,13 @@ class _FakeClient:
         for p in points:
             self.points[p.id] = p
 
+    def delete(self, collection_name, points_selector):
+        flt = points_selector.filter
+        docs = set(flt.must[0].match.any)
+        keep = set(flt.must_not[0].has_id)
+        for pid in [pid for pid, p in self.points.items() if p.payload["document"] in docs and pid not in keep]:
+            del self.points[pid]
+
 
 def test_reingest_is_idempotent():
     store = QdrantVectorStore.__new__(QdrantVectorStore)
@@ -75,3 +82,24 @@ def test_same_file_via_root_or_subdirectory_gets_same_point_ids(tmp_path):
         chunks = load_documents(folder, chunk_size=100, overlap=10, allowed_root=root)
         store.upsert_chunks(chunks, [[0.1, 0.2]] * len(chunks))
     assert len(store.client.points) == 1
+
+
+def test_reingesting_shorter_document_removes_stale_chunks(tmp_path):
+    root = tmp_path / "docs"
+    doc = root / "a.md"
+    other = root / "b.md"
+    _write(doc, "uno dos tres cuatro cinco seis siete ocho nueve diez " * 5)
+    _write(other, "otro documento")
+    store = QdrantVectorStore.__new__(QdrantVectorStore)
+    store.collection_name = "c"
+    store.vector_size = 2
+    store.client = _FakeClient()
+    chunks = load_documents(root, chunk_size=60, overlap=10, allowed_root=root)
+    store.upsert_chunks(chunks, [[0.1, 0.2]] * len(chunks))
+    assert len(store.client.points) > 3
+    _write(doc, "corto")
+    chunks = load_documents(doc.parent, chunk_size=60, overlap=10, allowed_root=root)
+    chunks = [c for c in chunks if c.document == str(doc.resolve())]
+    store.upsert_chunks(chunks, [[0.1, 0.2]] * len(chunks))
+    docs = sorted(p.payload["document"] for p in store.client.points.values())
+    assert docs == [str(doc.resolve()), str(other.resolve())]

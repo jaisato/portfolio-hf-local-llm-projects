@@ -5,7 +5,16 @@ from pathlib import Path
 from typing import Any
 
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    FilterSelector,
+    HasIdCondition,
+    MatchAny,
+    PointStruct,
+    VectorParams,
+)
 
 from app.rag.chunking import DocumentChunk
 
@@ -18,9 +27,12 @@ def point_id(chunk: DocumentChunk) -> str:
     distintos y duplicaba puntos. Se usa la ruta absoluta resuelta del documento
     y sólo el sufijo numérico del fragmento.
     """
-    canonical = Path(chunk.document).resolve().as_posix()
     index = chunk.chunk_id.rsplit(":", 1)[-1]
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{canonical}#{index}"))
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{canonical_document(chunk)}#{index}"))
+
+
+def canonical_document(chunk: DocumentChunk) -> str:
+    return Path(chunk.document).resolve().as_posix()
 
 
 class QdrantVectorStore:
@@ -42,16 +54,22 @@ class QdrantVectorStore:
     def upsert_chunks(self, chunks: list[DocumentChunk], vectors: list[list[float]]) -> int:
         self.ensure_collection()
         points = []
+        ids_by_document: dict[str, set[str]] = {}
+        aliases_by_document: dict[str, set[str]] = {}
         for chunk, vector in zip(chunks, vectors, strict=True):
+            canonical = canonical_document(chunk)
+            pid = point_id(chunk)
+            ids_by_document.setdefault(canonical, set()).add(pid)
+            aliases_by_document.setdefault(canonical, {canonical}).add(chunk.document)
             points.append(
                 PointStruct(
                     # Id determinista por documento y fragmento: reingestar el
                     # mismo corpus sobrescribe los puntos en vez de duplicarlos
                     # (con uuid4 cada `/ingest` multiplicaba los resultados).
-                    id=point_id(chunk),
+                    id=pid,
                     vector=vector,
                     payload={
-                        "document": chunk.document,
+                        "document": canonical,
                         "chunk_id": chunk.chunk_id,
                         "text": chunk.text,
                     },
@@ -59,6 +77,20 @@ class QdrantVectorStore:
             )
         if points:
             self.client.upsert(collection_name=self.collection_name, points=points)
+        # Si un documento reingestado ahora tiene menos fragmentos, sus puntos de
+        # índice superior quedaban huérfanos y seguían apareciendo en las búsquedas.
+        # Se borran los puntos del documento que no están en el conjunto nuevo
+        # (después del upsert, para no dejar el documento vacío entretanto).
+        for canonical, ids in ids_by_document.items():
+            self.client.delete(
+                collection_name=self.collection_name,
+                points_selector=FilterSelector(
+                    filter=Filter(
+                        must=[FieldCondition(key="document", match=MatchAny(any=sorted(aliases_by_document[canonical])))],
+                        must_not=[HasIdCondition(has_id=sorted(ids))],
+                    )
+                ),
+            )
         return len(points)
 
     def search(self, query_vector: list[float], *, limit: int) -> list[dict[str, Any]]:
