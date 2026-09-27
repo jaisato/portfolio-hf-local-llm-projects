@@ -28,11 +28,12 @@ class RAGService:
             local_files_only=not settings.allow_remote_models,
         )
 
-    def ingest_path(self, docs_path: str) -> int:
+    def ingest_path(self, docs_path: str, *, restrict_to_docs_root: bool = True) -> int:
         chunks = load_documents(
             docs_path,
             chunk_size=self.settings.chunk_size,
             overlap=self.settings.chunk_overlap,
+            allowed_root=self.settings.docs_root if restrict_to_docs_root else None,
         )
         vectors = self.embedder.encode([chunk.text for chunk in chunks]) if chunks else []
         return self.vector_store.upsert_chunks(chunks, vectors)

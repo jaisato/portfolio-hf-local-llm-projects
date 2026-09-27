@@ -31,7 +31,10 @@ class QdrantVectorStore:
         for chunk, vector in zip(chunks, vectors, strict=True):
             points.append(
                 PointStruct(
-                    id=uuid.uuid4().hex,
+                    # Id determinista por documento y fragmento: reingestar el
+                    # mismo corpus sobrescribe los puntos en vez de duplicarlos
+                    # (con uuid4 cada `/ingest` multiplicaba los resultados).
+                    id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{chunk.document}#{chunk.chunk_id}")),
                     vector=vector,
                     payload={
                         "document": chunk.document,

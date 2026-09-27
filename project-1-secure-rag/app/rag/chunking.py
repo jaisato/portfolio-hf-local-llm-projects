@@ -47,15 +47,40 @@ def chunk_text(text: str, *, chunk_size: int = 900, overlap: int = 120) -> list[
     return chunks
 
 
-def load_documents(path: str | Path, *, chunk_size: int, overlap: int) -> list[DocumentChunk]:
-    root = Path(path)
+def resolve_within(path: str | Path, allowed_root: str | Path) -> Path:
+    """Resuelve `path` y exige que quede dentro de `allowed_root` (symlinks incluidos)."""
+    root = Path(allowed_root).resolve()
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        # Relativa al directorio de trabajo, como antes: `data/docs` sigue valiendo.
+        candidate = Path.cwd() / candidate
+    resolved = candidate.resolve()
+    if resolved != root and root not in resolved.parents:
+        raise PermissionError(f"docs_path fuera del directorio permitido ({root}): {path}")
+    return resolved
+
+
+def load_documents(
+    path: str | Path,
+    *,
+    chunk_size: int,
+    overlap: int,
+    allowed_root: str | Path | None = None,
+) -> list[DocumentChunk]:
+    root = resolve_within(path, allowed_root) if allowed_root is not None else Path(path)
     if not root.exists():
         raise FileNotFoundError(f"No existe docs_path: {root}")
 
-    files = sorted(p for p in root.rglob("*") if p.suffix.lower() in {".md", ".txt", ".pdf"})
+    files = sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in {".md", ".txt", ".pdf"})
     chunks: list[DocumentChunk] = []
     for file_path in files:
+        if allowed_root is not None:
+            # Un enlace simbólico dentro del directorio no debe sacar la lectura fuera.
+            resolve_within(file_path, allowed_root)
+        # Ruta relativa, no sólo el nombre: dos `README.md` en subcarpetas
+        # distintas compartían chunk_id.
+        relative = file_path.relative_to(root).as_posix() if file_path != root else file_path.name
         text = read_text_file(file_path)
         for idx, chunk in enumerate(chunk_text(text, chunk_size=chunk_size, overlap=overlap)):
-            chunks.append(DocumentChunk(document=str(file_path), chunk_id=f"{file_path.name}:{idx}", text=chunk))
+            chunks.append(DocumentChunk(document=str(file_path), chunk_id=f"{relative}:{idx}", text=chunk))
     return chunks
