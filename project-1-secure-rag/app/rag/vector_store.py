@@ -1,12 +1,26 @@
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from typing import Any
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
 from app.rag.chunking import DocumentChunk
+
+
+def point_id(chunk: DocumentChunk) -> str:
+    """Id estable a partir de la identidad canónica del fichero y el índice del fragmento.
+
+    `chunk_id` lleva la ruta relativa a la carpeta pedida en `/ingest`, así que
+    ingerir el mismo fichero desde la raíz o desde una subcarpeta daba ids
+    distintos y duplicaba puntos. Se usa la ruta absoluta resuelta del documento
+    y sólo el sufijo numérico del fragmento.
+    """
+    canonical = Path(chunk.document).resolve().as_posix()
+    index = chunk.chunk_id.rsplit(":", 1)[-1]
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{canonical}#{index}"))
 
 
 class QdrantVectorStore:
@@ -34,7 +48,7 @@ class QdrantVectorStore:
                     # Id determinista por documento y fragmento: reingestar el
                     # mismo corpus sobrescribe los puntos en vez de duplicarlos
                     # (con uuid4 cada `/ingest` multiplicaba los resultados).
-                    id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{chunk.document}#{chunk.chunk_id}")),
+                    id=point_id(chunk),
                     vector=vector,
                     payload={
                         "document": chunk.document,

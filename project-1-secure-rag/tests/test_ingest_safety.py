@@ -62,3 +62,16 @@ def test_reingest_is_idempotent():
     store.upsert_chunks(chunks, [[0.1, 0.2]])
     assert len(store.client.points) == 1
     uuid.UUID(next(iter(store.client.points)))
+
+
+def test_same_file_via_root_or_subdirectory_gets_same_point_ids(tmp_path):
+    root = tmp_path / "docs"
+    _write(root / "sub" / "a.md")
+    store = QdrantVectorStore.__new__(QdrantVectorStore)
+    store.collection_name = "c"
+    store.vector_size = 2
+    store.client = _FakeClient()
+    for folder in (root, root / "sub"):
+        chunks = load_documents(folder, chunk_size=100, overlap=10, allowed_root=root)
+        store.upsert_chunks(chunks, [[0.1, 0.2]] * len(chunks))
+    assert len(store.client.points) == 1
