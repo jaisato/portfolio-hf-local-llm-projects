@@ -2,6 +2,7 @@ import os
 import uuid
 
 import pytest
+from qdrant_client.models import HasIdCondition, IsEmptyCondition
 
 from app.rag.chunking import DocumentChunk, load_documents
 from app.rag.vector_store import QdrantVectorStore
@@ -53,10 +54,22 @@ class _FakeClient:
 
     def delete(self, collection_name, points_selector):
         flt = points_selector.filter
-        docs = set(flt.must[0].match.any)
-        keep = set(flt.must_not[0].has_id)
-        for pid in [pid for pid, p in self.points.items() if p.payload["document"] in docs and pid not in keep]:
-            del self.points[pid]
+
+        def matches(pid, payload, cond):
+            if isinstance(cond, HasIdCondition):
+                return pid in set(cond.has_id)
+            if isinstance(cond, IsEmptyCondition):
+                return payload.get(cond.is_empty.key) is None
+            value = payload.get(cond.key)
+            match = cond.match
+            return value in set(match.any) if hasattr(match, "any") else value == match.value
+
+        for pid in list(self.points):
+            payload = self.points[pid].payload
+            if all(matches(pid, payload, c) for c in flt.must or []) and not any(
+                matches(pid, payload, c) for c in flt.must_not or []
+            ):
+                del self.points[pid]
 
 
 def test_reingest_is_idempotent():
@@ -265,3 +278,17 @@ def test_reset_collection_drops_everything(tmp_path):
     store.client.upsert("c", points=[PointStruct(id=str(uuid.uuid4()), vector=[1.0, 0.0, 0.0], payload={"document": "x"})])
     store.reset_collection()
     assert store.client.count("c").count == 0
+
+
+def test_legacy_alias_does_not_delete_nested_file_with_same_key(tmp_path, monkeypatch):
+    # `a.md` en la raíz tiene como alias antiguo `data/docs/a.md` (relativo al cwd),
+    # que es justo la clave del fichero anidado `<DOCS_ROOT>/data/docs/a.md`.
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "data" / "docs"
+    _write(root / "a.md", "raiz")
+    _write(root / "data" / "docs" / "a.md", "anidado")
+    store = _memory_store()
+    chunks = load_documents(root, chunk_size=100, overlap=10, allowed_root=root)
+    store.upsert_chunks(chunks, [[1.0, 0.0, 0.0]] * len(chunks), corpus_root=root)
+    records, _ = store.client.scroll("c", limit=100, with_payload=True)
+    assert sorted(r.payload["document"] for r in records) == ["a.md", "data/docs/a.md"]

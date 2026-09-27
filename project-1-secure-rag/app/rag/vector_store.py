@@ -12,7 +12,10 @@ from qdrant_client.models import (
     Filter,
     FilterSelector,
     HasIdCondition,
+    IsEmptyCondition,
     MatchAny,
+    MatchValue,
+    PayloadField,
     PointStruct,
     VectorParams,
 )
@@ -175,12 +178,33 @@ class QdrantVectorStore:
         # Se borran los puntos del documento (clave nueva o nombres antiguos) que no
         # están en el conjunto nuevo, después del upsert.
         for key, ids in ids_by_document.items():
+            keep = [HasIdCondition(has_id=sorted(ids))]
+            # Puntos marcados: solo los de exactamente esta clave que no están en el
+            # conjunto nuevo (fragmentos que el fichero ya no genera).
             self.client.delete(
                 collection_name=self.collection_name,
                 points_selector=FilterSelector(
                     filter=Filter(
-                        must=[FieldCondition(key="document", match=MatchAny(any=sorted(aliases_by_document[key])))],
-                        must_not=[HasIdCondition(has_id=sorted(ids))],
+                        must=[
+                            FieldCondition(key="document", match=MatchValue(value=key)),
+                            FieldCondition(key="key_scheme", match=MatchValue(value=KEY_SCHEME)),
+                        ],
+                        must_not=keep,
+                    )
+                ),
+            )
+            # Nombres antiguos: solo puntos SIN marca. Un alias relativo al cwd
+            # (`data/docs/a.md`) puede coincidir con la clave de otro fichero anidado
+            # (`<DOCS_ROOT>/data/docs/a.md`), cuyos puntos marcados no se deben tocar.
+            self.client.delete(
+                collection_name=self.collection_name,
+                points_selector=FilterSelector(
+                    filter=Filter(
+                        must=[
+                            FieldCondition(key="document", match=MatchAny(any=sorted(aliases_by_document[key]))),
+                            IsEmptyCondition(is_empty=PayloadField(key="key_scheme")),
+                        ],
+                        must_not=keep,
                     )
                 ),
             )
