@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from app.rag.chunking import load_documents
 from app.rag.embeddings import Embedder
 from app.rag.guardrails import compact_source_text, validate_question
@@ -36,7 +38,15 @@ class RAGService:
             allowed_root=self.settings.docs_root if restrict_to_docs_root else None,
         )
         vectors = self.embedder.encode([chunk.text for chunk in chunks]) if chunks else []
-        return self.vector_store.upsert_chunks(chunks, vectors)
+        docs_root = Path(self.settings.docs_root).resolve()
+        requested = Path(docs_path) if Path(docs_path).is_absolute() else Path.cwd() / docs_path
+        return self.vector_store.upsert_chunks(
+            chunks,
+            vectors,
+            corpus_root=docs_root,
+            # Solo al ingerir DOCS_ROOT entero se sabe qué ficheros ya no existen.
+            full_root=restrict_to_docs_root and requested.resolve() == docs_root,
+        )
 
     def ask(self, question: str, *, top_k: int | None = None) -> AskResponse:
         warnings = validate_question(question, max_chars=self.settings.request_max_chars)

@@ -124,3 +124,59 @@ def test_legacy_relative_document_payloads_are_cleaned_up(tmp_path, monkeypatch)
     store.upsert_chunks(chunks, [[0.1, 0.2]] * len(chunks))
     assert legacy_id not in store.client.points
     assert len(store.client.points) == 1
+
+
+def _memory_store():
+    from qdrant_client import QdrantClient
+
+    store = QdrantVectorStore.__new__(QdrantVectorStore)
+    store.collection_name = "c"
+    store.vector_size = 3
+    store.client = QdrantClient(":memory:")
+    return store
+
+
+def test_same_file_under_different_absolute_roots_gets_same_ids(tmp_path):
+    from app.rag.vector_store import point_id
+
+    ids = []
+    for mount in ("host", "container"):
+        root = tmp_path / mount / "docs"
+        _write(root / "sub" / "a.md")
+        chunks = load_documents(root, chunk_size=100, overlap=10, allowed_root=root)
+        ids.append([point_id(c, root) for c in chunks])
+    assert ids[0] == ids[1]
+
+
+def test_full_root_ingest_removes_deleted_and_emptied_files(tmp_path, monkeypatch):
+    from app.rag.service import RAGService
+    from app.settings import Settings
+
+    class Embedder:
+        dimension = 3
+
+        def encode(self, texts):
+            return [[1.0, 0.0, 0.0] for _ in texts]
+
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "data" / "docs"
+    _write(root / "keep.md", "se queda")
+    _write(root / "gone.md", "se borra")
+    _write(root / "sub" / "empty.md", "se vacia")
+    store = _memory_store()
+    service = RAGService(Settings(docs_root=str(root)), embedder=Embedder(), vector_store=store, llm=object())
+
+    def documents():
+        records, _ = store.client.scroll("c", limit=100, with_payload=True)
+        return sorted(r.payload["document"] for r in records)
+
+    service.ingest_path(str(root))
+    assert documents() == ["gone.md", "keep.md", "sub/empty.md"]
+
+    (root / "gone.md").unlink()
+    (root / "sub" / "empty.md").write_text("", encoding="utf-8")
+    # Ingerir una subcarpeta no poda el resto del corpus.
+    service.ingest_path(str(root / "sub"))
+    assert documents() == ["gone.md", "keep.md", "sub/empty.md"]
+    service.ingest_path(str(root))
+    assert documents() == ["keep.md"]
