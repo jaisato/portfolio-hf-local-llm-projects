@@ -4,7 +4,6 @@ import json
 import re
 from functools import cached_property
 
-
 from app.models import Plan
 from app.skill_registry import Skill
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 from functools import cached_property
 
 
-
 class LocalLLM:
     def __init__(
         self,
