@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import uuid
 from pathlib import Path
 from typing import Any
@@ -66,24 +67,45 @@ def legacy_document_names(chunk: DocumentChunk) -> set[str]:
 KEY_SCHEME = "corpus_v1"
 
 
-def _prunable_key(document: str, key_scheme: Any, root: Path) -> str | None:
-    """Clave de corpus de un punto guardado, o None si no pertenece a DOCS_ROOT.
+def legacy_docs_suffix(root: Path) -> str:
+    """Tramo final de DOCS_ROOT que identifica el corpus en cualquier montaje.
+
+    Por defecto, las dos últimas partes de la raíz resuelta (`/data/docs/`); se
+    puede fijar con `LEGACY_DOCS_SUFFIX` si el montaje antiguo usaba otro nombre.
+    """
+    configured = os.getenv("LEGACY_DOCS_SUFFIX")
+    tail = configured.strip("/") if configured else "/".join(root.parts[-2:])
+    return f"/{tail}/"
+
+
+def _prunable_key(document: str, key_scheme: Any, root: Path) -> tuple[str, bool] | None:
+    """(clave de corpus, es_antiguo) de un punto guardado, o None si no es de DOCS_ROOT.
 
     Los puntos marcados (`KEY_SCHEME`) ya guardan la clave relativa. Los antiguos
     sin marca guardaban la ruta absoluta o relativa al cwd de la app: se resuelve y,
-    si cae dentro de `root`, se traduce a su clave; si cae fuera (otro corpus), se
-    conserva.
+    si cae dentro de `root`, se traduce a su clave. Una ruta absoluta de otro
+    montaje (p. ej. `/app/data/docs/a.md` en el contenedor frente a la ruta del
+    host) se reconoce por el tramo final de la raíz (`legacy_docs_suffix`) y la
+    clave es lo que sigue a su última aparición. Lo demás (otro corpus) se conserva.
     """
     if not document:
         return None
     path = Path(document)
     if key_scheme == KEY_SCHEME:
-        return None if path.is_absolute() else document
+        return None if path.is_absolute() else (document, False)
     resolved = (path if path.is_absolute() else Path.cwd() / path).resolve()
     try:
-        return resolved.relative_to(root).as_posix()
+        return resolved.relative_to(root).as_posix(), True
     except ValueError:
-        return None
+        pass
+    if path.is_absolute():
+        suffix = legacy_docs_suffix(root)
+        posix = path.as_posix()
+        if suffix in posix:
+            key = posix.rsplit(suffix, 1)[1]
+            if key and not key.startswith("../"):
+                return key, True
+    return None
 
 
 class QdrantVectorStore:
@@ -94,6 +116,12 @@ class QdrantVectorStore:
         else:
             self.client = QdrantClient(url=url)
         self.vector_size = vector_size
+
+    def reset_collection(self) -> None:
+        """Borra y recrea la colección (vía explícita para restos antiguos no reconciliables)."""
+        if self.client.collection_exists(self.collection_name):
+            self.client.delete_collection(self.collection_name)
+        self.ensure_collection()
 
     def ensure_collection(self) -> None:
         if not self.client.collection_exists(self.collection_name):
@@ -173,8 +201,13 @@ class QdrantVectorStore:
             )
             for record in records:
                 payload = record.payload or {}
-                key = _prunable_key(str(payload.get("document", "")), payload.get("key_scheme"), root)
-                if key is not None and key.startswith(prefix) and key not in current_keys:
+                found = _prunable_key(str(payload.get("document", "")), payload.get("key_scheme"), root)
+                if found is None:
+                    continue
+                key, legacy = found
+                # Un punto antiguo del subárbol sobra siempre: o su fichero ya no está
+                # o se acaba de reingerir con la clave nueva (sería un duplicado).
+                if key.startswith(prefix) and (legacy or key not in current_keys):
                     stale.append(record.id)
             if offset is None:
                 break

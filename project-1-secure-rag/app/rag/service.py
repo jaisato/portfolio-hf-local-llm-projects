@@ -44,7 +44,9 @@ class RAGService:
             chunks,
             vectors,
             corpus_root=docs_root,
-            prune_prefix=self._prune_prefix(requested, docs_root) if restrict_to_docs_root else None,
+            # También desde la CLI: si la carpeta está dentro de DOCS_ROOT, se sabe
+            # qué ficheros ya no existen en ese subárbol.
+            prune_prefix=self._prune_prefix(requested, docs_root),
         )
 
     @staticmethod

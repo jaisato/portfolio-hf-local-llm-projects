@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 PYTHON ?= python3.11
 QUESTION ?= ¿Qué documentos están indexados?
 
-.PHONY: setup pull-models up down logs ingest ask test lint security-egress clean
+.PHONY: setup pull-models up down logs ingest reset-index ask test lint security-egress clean
 
 setup:
 	$(PYTHON) -m venv .venv
@@ -24,6 +24,9 @@ logs:
 
 ingest:
 	source .venv/bin/activate && python scripts/ingest.py --docs-path data/docs
+
+reset-index:
+	source .venv/bin/activate && python scripts/ingest.py --docs-path data/docs --reset
 
 ask:
 	source .venv/bin/activate && python scripts/query.py --question "$(QUESTION)"

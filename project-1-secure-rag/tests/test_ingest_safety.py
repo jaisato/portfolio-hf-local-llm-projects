@@ -217,3 +217,51 @@ def test_prune_classifies_unmarked_legacy_points_by_path(tmp_path, monkeypatch):
     records, _ = store.client.scroll("c", limit=100, with_payload=True)
     assert sorted(r.payload["document"] for r in records) == ["keep.md", "otros/x.md"]
     assert all(r.payload.get("key_scheme") == "corpus_v1" for r in records if r.id != legacy_id)
+
+
+def _embedder():
+    class Embedder:
+        dimension = 3
+
+        def encode(self, texts):
+            return [[1.0, 0.0, 0.0] for _ in texts]
+
+    return Embedder()
+
+
+def test_container_path_legacy_points_are_removed_on_host_full_ingest(tmp_path, monkeypatch):
+    from qdrant_client.models import Distance, PointStruct, VectorParams
+
+    from app.rag.service import RAGService
+    from app.settings import Settings
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("LEGACY_DOCS_SUFFIX", raising=False)
+    root = tmp_path / "data" / "docs"
+    _write(root / "a.md", "sigue")
+    store = _memory_store()
+    store.client.create_collection("c", vectors_config=VectorParams(size=3, distance=Distance.COSINE))
+    legacy = {
+        str(uuid.uuid4()): "/app/data/docs/a.md",  # fichero actual, ingerido desde el contenedor
+        str(uuid.uuid4()): "/app/data/docs/sub/borrado.md",  # fichero ya borrado
+        str(uuid.uuid4()): "/srv/otros/x.md",  # otro corpus: se conserva
+    }
+    store.client.upsert(
+        "c",
+        points=[PointStruct(id=pid, vector=[1.0, 0.0, 0.0], payload={"document": doc}) for pid, doc in legacy.items()],
+    )
+    service = RAGService(Settings(docs_root=str(root)), embedder=_embedder(), vector_store=store, llm=object())
+    # Como `make ingest`: CLI sin restricción, sobre DOCS_ROOT completo.
+    service.ingest_path("data/docs", restrict_to_docs_root=False)
+    records, _ = store.client.scroll("c", limit=100, with_payload=True)
+    assert sorted(r.payload["document"] for r in records) == ["/srv/otros/x.md", "a.md"]
+
+
+def test_reset_collection_drops_everything(tmp_path):
+    from qdrant_client.models import Distance, PointStruct, VectorParams
+
+    store = _memory_store()
+    store.client.create_collection("c", vectors_config=VectorParams(size=3, distance=Distance.COSINE))
+    store.client.upsert("c", points=[PointStruct(id=str(uuid.uuid4()), vector=[1.0, 0.0, 0.0], payload={"document": "x"})])
+    store.reset_collection()
+    assert store.client.count("c").count == 0
