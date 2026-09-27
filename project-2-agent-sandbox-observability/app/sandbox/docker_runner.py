@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -9,6 +10,11 @@ from app.models import Plan, RunResult
 from app.sandbox.policy import ContainerPolicy, resolve_work_dir
 from app.skill_registry import Skill
 
+_PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
+# Tope de procesos por contenedor: sin él, una herramienta podía agotar los
+# PID del host con un fork bomb pese a los límites de CPU y memoria.
+PIDS_LIMIT = 128
+
 
 class DockerSandboxRunner:
     def __init__(self, *, work_dir: str | Path = "work", policy: ContainerPolicy | None = None) -> None:
@@ -17,17 +23,21 @@ class DockerSandboxRunner:
         self.policy = policy or ContainerPolicy()
 
     def render_command(self, skill: Skill, inputs: dict[str, str]) -> list[str]:
-        rendered = []
-        for part in skill.command:
-            value = part
-            for name, spec in skill.inputs.items():
-                raw = inputs.get(name, spec.get("default", ""))
-                max_len = int(spec.get("max_length", 2000))
-                if len(raw) > max_len:
-                    raise ValueError(f"Input {name} excede max_length={max_len}")
-                value = value.replace("{{" + name + "}}", raw)
-            rendered.append(value)
-        return rendered
+        values: dict[str, str] = {}
+        for name, spec in skill.inputs.items():
+            raw = str(inputs.get(name, spec.get("default", "")))
+            max_len = int(spec.get("max_length", 2000))
+            if len(raw) > max_len:
+                raise ValueError(f"Input {name} excede max_length={max_len}")
+            values[name] = raw
+
+        # Una sola pasada: con `str.replace` encadenado, un valor que contenía
+        # `{{otro_input}}` se volvía a expandir con el input siguiente.
+        def substitute(match: re.Match[str]) -> str:
+            name = match.group(1)
+            return values[name] if name in values else match.group(0)
+
+        return [_PLACEHOLDER.sub(substitute, part) for part in skill.command]
 
     def run(self, skill: Skill, plan: Plan) -> RunResult:
         self.policy.validate(skill)
@@ -43,13 +53,14 @@ class DockerSandboxRunner:
                 command=command,
                 detach=True,
                 network_disabled=True,
-                read_only=bool(skill.policy.get("read_only_rootfs", True)),
+                read_only=True,
+                pids_limit=PIDS_LIMIT,
                 cap_drop=["ALL"],
                 security_opt=["no-new-privileges:true"],
                 user="1000:1000",
                 mem_limit=memory,
                 nano_cpus=int(cpus * 1_000_000_000),
-                working_dir=skill.policy.get("workdir", "/work"),
+                working_dir="/work",
                 volumes={str(self.work_dir): {"bind": "/work", "mode": "rw"}},
                 tmpfs={"/tmp": "rw,noexec,nosuid,size=64m"},
             )

@@ -26,7 +26,7 @@ run:
 	source .venv/bin/activate && python -m app.cli --task "$(TASK)"
 
 api:
-	source .venv/bin/activate && uvicorn app.main:app --host 0.0.0.0 --port $${API_PORT:-8010}
+	source .venv/bin/activate && uvicorn app.main:app --host $${API_HOST:-127.0.0.1} --port $${API_PORT:-8010}
 
 test:
 	source .venv/bin/activate && pytest

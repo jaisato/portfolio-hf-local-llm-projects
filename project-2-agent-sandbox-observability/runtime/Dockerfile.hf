@@ -5,12 +5,17 @@ COPY runtime/requirements-runtime.txt /tmp/requirements-runtime.txt
 RUN pip install -U pip && pip install -r /tmp/requirements-runtime.txt
 
 # Pre-cache the public sentiment model during image build so runtime can run with network_disabled=True.
+# The cache must live outside /root: the build runs as root but the sandbox runs as UID 1000, whose
+# default cache (~/.cache/huggingface) would be empty, and without network the skill always failed.
+ENV HF_HOME=/opt/hf-cache
 RUN python - <<'PY'
 from transformers import pipeline
 pipeline("sentiment-analysis", model="nlptown/bert-base-multilingual-uncased-sentiment")
 print("Cached sentiment model")
 PY
+# Offline at runtime: the model is already cached and the container has no network anyway.
+ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 COPY tools /opt/agent-tools
-RUN useradd -m -u 1000 sandbox
+RUN chmod -R a+rX /opt/hf-cache && useradd -m -u 1000 sandbox
 USER sandbox
 ENTRYPOINT ["python"]

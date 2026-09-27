@@ -34,6 +34,12 @@ class ContainerPolicy:
         memory = str(policy.get("memory", "512m")).lower()
         if memory not in self.max_memory_values:
             raise ValueError(f"memory no permitida: {memory}")
+        # El runner siempre monta el rootfs en sólo lectura y trabaja en /work;
+        # una skill que pida otra cosa se rechaza en vez de ignorarse en silencio.
+        if policy.get("read_only_rootfs", True) is not True:
+            raise ValueError("read_only_rootfs debe ser true")
+        if policy.get("workdir", "/work") != "/work":
+            raise ValueError("workdir debe ser /work")
 
 
 def resolve_work_dir(work_dir: str | Path) -> Path:
