@@ -63,3 +63,12 @@ def test_render_command_enforces_max_length():
     skill = Skill("s", "", "agent-hf-runtime:local", ["tool", "{{a}}"], {"a": {"max_length": 3}}, {})
     with pytest.raises(ValueError):
         _runner().render_command(skill, {"a": "abcd"})
+
+
+def test_render_command_supports_non_word_input_names():
+    skill = Skill(
+        "s", "", "agent-hf-runtime:local", ["tool", "{{file-name}}", "--in={{input.path}}", "{{unknown}}"],
+        {"file-name": {"max_length": 100}, "input.path": {"max_length": 100}}, {},
+    )
+    rendered = _runner().render_command(skill, {"file-name": "a.txt", "input.path": "{{file-name}}"})
+    assert rendered == ["tool", "a.txt", "--in={{file-name}}", "{{unknown}}"]

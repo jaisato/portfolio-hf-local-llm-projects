@@ -10,7 +10,6 @@ from app.models import Plan, RunResult
 from app.sandbox.policy import ContainerPolicy, resolve_work_dir
 from app.skill_registry import Skill
 
-_PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 # Tope de procesos por contenedor: sin él, una herramienta podía agotar los
 # PID del host con un fork bomb pese a los límites de CPU y memoria.
 PIDS_LIMIT = 128
@@ -31,13 +30,19 @@ class DockerSandboxRunner:
                 raise ValueError(f"Input {name} excede max_length={max_len}")
             values[name] = raw
 
+        if not values:
+            return list(skill.command)
         # Una sola pasada: con `str.replace` encadenado, un valor que contenía
-        # `{{otro_input}}` se volvía a expandir con el input siguiente.
-        def substitute(match: re.Match[str]) -> str:
-            name = match.group(1)
-            return values[name] if name in values else match.group(0)
+        # `{{otro_input}}` se volvía a expandir con el input siguiente. El patrón
+        # se construye con los nombres declarados (escapados, los más largos
+        # primero) para admitir nombres como `file-name` o `input.path`.
+        names = sorted(values, key=len, reverse=True)
+        placeholder = re.compile(r"\{\{(" + "|".join(re.escape(n) for n in names) + r")\}\}")
 
-        return [_PLACEHOLDER.sub(substitute, part) for part in skill.command]
+        def substitute(match: re.Match[str]) -> str:
+            return values[match.group(1)]
+
+        return [placeholder.sub(substitute, part) for part in skill.command]
 
     def run(self, skill: Skill, plan: Plan) -> RunResult:
         self.policy.validate(skill)
