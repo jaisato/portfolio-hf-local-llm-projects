@@ -103,3 +103,24 @@ def test_reingesting_shorter_document_removes_stale_chunks(tmp_path):
     store.upsert_chunks(chunks, [[0.1, 0.2]] * len(chunks))
     docs = sorted(p.payload["document"] for p in store.client.points.values())
     assert docs == [str(doc.resolve()), str(other.resolve())]
+
+
+def test_legacy_relative_document_payloads_are_cleaned_up(tmp_path, monkeypatch):
+    from qdrant_client.models import PointStruct
+
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "data" / "docs"
+    _write(root / "a.md", "corto")
+    store = QdrantVectorStore.__new__(QdrantVectorStore)
+    store.collection_name = "c"
+    store.vector_size = 2
+    store.client = _FakeClient()
+    # Punto del esquema anterior: id aleatorio y ruta relativa al cwd de la app.
+    legacy_id = str(uuid.uuid4())
+    store.client.points[legacy_id] = PointStruct(
+        id=legacy_id, vector=[0.1, 0.2], payload={"document": "data/docs/a.md", "chunk_id": "a.md:0", "text": "viejo"}
+    )
+    chunks = load_documents(root, chunk_size=100, overlap=10, allowed_root=root)
+    store.upsert_chunks(chunks, [[0.1, 0.2]] * len(chunks))
+    assert legacy_id not in store.client.points
+    assert len(store.client.points) == 1

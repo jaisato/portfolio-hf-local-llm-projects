@@ -35,6 +35,22 @@ def canonical_document(chunk: DocumentChunk) -> str:
     return Path(chunk.document).resolve().as_posix()
 
 
+def legacy_document_names(chunk: DocumentChunk) -> set[str]:
+    """Valores de `document` que pudo guardar el esquema anterior para este fichero.
+
+    Antes el payload guardaba la ruta tal cual llegaba (p. ej. `data/docs/a.md`,
+    relativa al directorio de trabajo de la app) y los ids eran aleatorios, así que
+    solo se pueden reconciliar por ese valor.
+    """
+    names = {chunk.document}
+    canonical = Path(chunk.document).resolve()
+    try:
+        names.add(canonical.relative_to(Path.cwd().resolve()).as_posix())
+    except ValueError:
+        pass
+    return names
+
+
 class QdrantVectorStore:
     def __init__(self, *, mode: str, url: str, local_path: str, collection_name: str, vector_size: int) -> None:
         self.collection_name = collection_name
@@ -60,7 +76,7 @@ class QdrantVectorStore:
             canonical = canonical_document(chunk)
             pid = point_id(chunk)
             ids_by_document.setdefault(canonical, set()).add(pid)
-            aliases_by_document.setdefault(canonical, {canonical}).add(chunk.document)
+            aliases_by_document.setdefault(canonical, {canonical}).update(legacy_document_names(chunk))
             points.append(
                 PointStruct(
                     # Id determinista por documento y fragmento: reingestar el
