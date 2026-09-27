@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from datasets import Dataset
@@ -40,9 +40,12 @@ def tokenize_dataset(ds: Dataset, tokenizer, *, system_prompt: str, max_seq_leng
         return {"text": build_chat_text(example, tokenizer, system_prompt)}
 
     def tok(batch):
-        tokenized = tokenizer(batch["text"], truncation=True, max_length=max_seq_length)
-        tokenized["labels"] = [ids.copy() for ids in tokenized["input_ids"]]
-        return tokenized
+        # Sin columna `labels`: DataCollatorForLanguageModeling(mlm=False) la
+        # crea a partir de input_ids ya rellenados. Si se precalcula aquí, el
+        # colador la pasa tal cual a `tokenizer.pad`, que no la rellena, y
+        # cualquier lote con longitudes distintas (la evaluación usa 8 por
+        # defecto) fallaba al convertir las etiquetas en tensor.
+        return tokenizer(batch["text"], truncation=True, max_length=max_seq_length)
 
     text_ds = ds.map(to_text, remove_columns=[])
     return text_ds.map(tok, batched=True, remove_columns=text_ds.column_names)
