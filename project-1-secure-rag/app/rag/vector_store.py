@@ -12,7 +12,6 @@ from qdrant_client.models import (
     FilterSelector,
     HasIdCondition,
     MatchAny,
-    MatchValue,
     PointStruct,
     VectorParams,
 )
@@ -62,10 +61,29 @@ def legacy_document_names(chunk: DocumentChunk) -> set[str]:
 
 
 #: Marca de los puntos cuya `document` es una clave de corpus (relativa a DOCS_ROOT).
-#: La poda por ficheros ausentes solo toca puntos con esta marca: un `document`
-#: relativo sin ella es un resto antiguo (relativo al cwd) y solo lo retira la
-#: limpieza por nombres antiguos de cada documento.
+#: Un `document` relativo sin ella es un resto antiguo relativo al cwd de la app:
+#: la poda lo resuelve contra el cwd y solo lo toca si cae dentro de DOCS_ROOT.
 KEY_SCHEME = "corpus_v1"
+
+
+def _prunable_key(document: str, key_scheme: Any, root: Path) -> str | None:
+    """Clave de corpus de un punto guardado, o None si no pertenece a DOCS_ROOT.
+
+    Los puntos marcados (`KEY_SCHEME`) ya guardan la clave relativa. Los antiguos
+    sin marca guardaban la ruta absoluta o relativa al cwd de la app: se resuelve y,
+    si cae dentro de `root`, se traduce a su clave; si cae fuera (otro corpus), se
+    conserva.
+    """
+    if not document:
+        return None
+    path = Path(document)
+    if key_scheme == KEY_SCHEME:
+        return None if path.is_absolute() else document
+    resolved = (path if path.is_absolute() else Path.cwd() / path).resolve()
+    try:
+        return resolved.relative_to(root).as_posix()
+    except ValueError:
+        return None
 
 
 class QdrantVectorStore:
@@ -139,30 +157,24 @@ class QdrantVectorStore:
                 ),
             )
         if prune_prefix is not None and corpus_root is not None:
-            self._prune_missing(prune_prefix, set(ids_by_document))
+            self._prune_missing(Path(corpus_root).resolve(), prune_prefix, set(ids_by_document))
         return len(points)
 
-    def _prune_missing(self, prefix: str, current_keys: set[str]) -> None:
+    def _prune_missing(self, root: Path, prefix: str, current_keys: set[str]) -> None:
         stale: list[Any] = []
         offset = None
-        only_corpus_keys = Filter(must=[FieldCondition(key="key_scheme", match=MatchValue(value=KEY_SCHEME))])
         while True:
             records, offset = self.client.scroll(
                 collection_name=self.collection_name,
-                scroll_filter=only_corpus_keys,
                 limit=256,
                 offset=offset,
-                with_payload=["document"],
+                with_payload=["document", "key_scheme"],
                 with_vectors=False,
             )
             for record in records:
-                document = str((record.payload or {}).get("document", ""))
-                if (
-                    document
-                    and not Path(document).is_absolute()
-                    and document.startswith(prefix)
-                    and document not in current_keys
-                ):
+                payload = record.payload or {}
+                key = _prunable_key(str(payload.get("document", "")), payload.get("key_scheme"), root)
+                if key is not None and key.startswith(prefix) and key not in current_keys:
                     stale.append(record.id)
             if offset is None:
                 break

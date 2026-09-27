@@ -182,7 +182,7 @@ def test_full_root_ingest_removes_deleted_and_emptied_files(tmp_path, monkeypatc
     assert documents() == ["keep.md"]
 
 
-def test_prune_ignores_legacy_relative_points_without_marker(tmp_path, monkeypatch):
+def test_prune_classifies_unmarked_legacy_points_by_path(tmp_path, monkeypatch):
     from qdrant_client.models import Distance, PointStruct, VectorParams
 
     from app.rag.service import RAGService
@@ -200,8 +200,18 @@ def test_prune_ignores_legacy_relative_points_without_marker(tmp_path, monkeypat
     store = _memory_store()
     store.client.create_collection("c", vectors_config=VectorParams(size=3, distance=Distance.COSINE))
     legacy_id = str(uuid.uuid4())
-    # Resto antiguo con ruta relativa al cwd de otro corpus: sin marca, la poda no lo toca.
-    store.client.upsert("c", points=[PointStruct(id=legacy_id, vector=[1.0, 0.0, 0.0], payload={"document": "otros/x.md"})])
+    # Resto antiguo con ruta relativa al cwd de otro corpus (fuera de DOCS_ROOT): se conserva.
+    deleted_id = str(uuid.uuid4())
+    absolute_id = str(uuid.uuid4())
+    store.client.upsert(
+        "c",
+        points=[
+            PointStruct(id=legacy_id, vector=[1.0, 0.0, 0.0], payload={"document": "otros/x.md"}),
+            # Restos antiguos de ficheros de DOCS_ROOT borrados antes de actualizar.
+            PointStruct(id=deleted_id, vector=[1.0, 0.0, 0.0], payload={"document": "data/docs/old.md"}),
+            PointStruct(id=absolute_id, vector=[1.0, 0.0, 0.0], payload={"document": str(root / "sub" / "gone.md")}),
+        ],
+    )
     service = RAGService(Settings(docs_root=str(root)), embedder=Embedder(), vector_store=store, llm=object())
     service.ingest_path(str(root))
     records, _ = store.client.scroll("c", limit=100, with_payload=True)
