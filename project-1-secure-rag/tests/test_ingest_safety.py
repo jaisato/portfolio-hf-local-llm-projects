@@ -175,8 +175,35 @@ def test_full_root_ingest_removes_deleted_and_emptied_files(tmp_path, monkeypatc
 
     (root / "gone.md").unlink()
     (root / "sub" / "empty.md").write_text("", encoding="utf-8")
-    # Ingerir una subcarpeta no poda el resto del corpus.
+    # Ingerir una subcarpeta poda solo dentro de ella (sub/empty.md), no el resto.
     service.ingest_path(str(root / "sub"))
-    assert documents() == ["gone.md", "keep.md", "sub/empty.md"]
+    assert documents() == ["gone.md", "keep.md"]
     service.ingest_path(str(root))
     assert documents() == ["keep.md"]
+
+
+def test_prune_ignores_legacy_relative_points_without_marker(tmp_path, monkeypatch):
+    from qdrant_client.models import Distance, PointStruct, VectorParams
+
+    from app.rag.service import RAGService
+    from app.settings import Settings
+
+    class Embedder:
+        dimension = 3
+
+        def encode(self, texts):
+            return [[1.0, 0.0, 0.0] for _ in texts]
+
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "data" / "docs"
+    _write(root / "keep.md", "se queda")
+    store = _memory_store()
+    store.client.create_collection("c", vectors_config=VectorParams(size=3, distance=Distance.COSINE))
+    legacy_id = str(uuid.uuid4())
+    # Resto antiguo con ruta relativa al cwd de otro corpus: sin marca, la poda no lo toca.
+    store.client.upsert("c", points=[PointStruct(id=legacy_id, vector=[1.0, 0.0, 0.0], payload={"document": "otros/x.md"})])
+    service = RAGService(Settings(docs_root=str(root)), embedder=Embedder(), vector_store=store, llm=object())
+    service.ingest_path(str(root))
+    records, _ = store.client.scroll("c", limit=100, with_payload=True)
+    assert sorted(r.payload["document"] for r in records) == ["keep.md", "otros/x.md"]
+    assert all(r.payload.get("key_scheme") == "corpus_v1" for r in records if r.id != legacy_id)

@@ -12,6 +12,7 @@ from qdrant_client.models import (
     FilterSelector,
     HasIdCondition,
     MatchAny,
+    MatchValue,
     PointStruct,
     VectorParams,
 )
@@ -60,16 +61,11 @@ def legacy_document_names(chunk: DocumentChunk) -> set[str]:
     return names
 
 
-def _belongs_to_root(document: str, root: Path) -> bool:
-    """Si un valor `document` guardado corresponde a un fichero bajo `root`.
-
-    Las claves de corpus (y los restos relativos al cwd) son relativas; las
-    absolutas cuentan solo si están dentro de la raíz.
-    """
-    path = Path(document)
-    if not path.is_absolute():
-        return not document.startswith("../")
-    return path == root or root in path.parents
+#: Marca de los puntos cuya `document` es una clave de corpus (relativa a DOCS_ROOT).
+#: La poda por ficheros ausentes solo toca puntos con esta marca: un `document`
+#: relativo sin ella es un resto antiguo (relativo al cwd) y solo lo retira la
+#: limpieza por nombres antiguos de cada documento.
+KEY_SCHEME = "corpus_v1"
 
 
 class QdrantVectorStore:
@@ -94,13 +90,13 @@ class QdrantVectorStore:
         vectors: list[list[float]],
         *,
         corpus_root: str | Path | None = None,
-        full_root: bool = False,
+        prune_prefix: str | None = None,
     ) -> int:
         """Inserta los fragmentos y reconcilia los puntos obsoletos.
 
-        Con `full_root=True` (se ha ingerido DOCS_ROOT completo) también se borran
-        los puntos de ficheros bajo la raíz que ya no existen o ya no generan
-        fragmentos (vaciados).
+        Con `prune_prefix` (prefijo de clave de corpus del subárbol ingerido; `""`
+        para DOCS_ROOT completo) también se borran los puntos de ese subárbol cuyo
+        fichero ya no existe o ya no genera fragmentos (vaciado).
         """
         self.ensure_collection()
         points = []
@@ -120,6 +116,7 @@ class QdrantVectorStore:
                     vector=vector,
                     payload={
                         "document": key,
+                        "key_scheme": KEY_SCHEME,
                         "chunk_id": chunk.chunk_id,
                         "text": chunk.text,
                     },
@@ -141,16 +138,18 @@ class QdrantVectorStore:
                     )
                 ),
             )
-        if full_root and corpus_root is not None:
-            self._prune_missing(Path(corpus_root).resolve(), set(ids_by_document))
+        if prune_prefix is not None and corpus_root is not None:
+            self._prune_missing(prune_prefix, set(ids_by_document))
         return len(points)
 
-    def _prune_missing(self, root: Path, current_keys: set[str]) -> None:
+    def _prune_missing(self, prefix: str, current_keys: set[str]) -> None:
         stale: list[Any] = []
         offset = None
+        only_corpus_keys = Filter(must=[FieldCondition(key="key_scheme", match=MatchValue(value=KEY_SCHEME))])
         while True:
             records, offset = self.client.scroll(
                 collection_name=self.collection_name,
+                scroll_filter=only_corpus_keys,
                 limit=256,
                 offset=offset,
                 with_payload=["document"],
@@ -158,7 +157,12 @@ class QdrantVectorStore:
             )
             for record in records:
                 document = str((record.payload or {}).get("document", ""))
-                if document and document not in current_keys and _belongs_to_root(document, root):
+                if (
+                    document
+                    and not Path(document).is_absolute()
+                    and document.startswith(prefix)
+                    and document not in current_keys
+                ):
                     stale.append(record.id)
             if offset is None:
                 break

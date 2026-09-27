@@ -44,9 +44,26 @@ class RAGService:
             chunks,
             vectors,
             corpus_root=docs_root,
-            # Solo al ingerir DOCS_ROOT entero se sabe qué ficheros ya no existen.
-            full_root=restrict_to_docs_root and requested.resolve() == docs_root,
+            prune_prefix=self._prune_prefix(requested, docs_root) if restrict_to_docs_root else None,
         )
+
+    @staticmethod
+    def _prune_prefix(requested: Path, docs_root: Path) -> str | None:
+        """Prefijo de clave de corpus del subárbol ingerido (`""` = DOCS_ROOT entero).
+
+        Se sabe qué ficheros ya no existen dentro de la carpeta ingerida, así que la
+        poda se limita a ese subárbol; nunca toca el resto del corpus.
+        """
+        resolved = requested.resolve()
+        if resolved == docs_root:
+            return ""
+        try:
+            relative = resolved.relative_to(docs_root)
+        except ValueError:
+            return None
+        if not resolved.is_dir():
+            return None
+        return relative.as_posix() + "/"
 
     def ask(self, question: str, *, top_k: int | None = None) -> AskResponse:
         warnings = validate_question(question, max_chars=self.settings.request_max_chars)
