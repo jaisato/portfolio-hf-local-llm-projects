@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from app.rag.chunking import load_documents
 from app.rag.embeddings import Embedder
 from app.rag.guardrails import compact_source_text, validate_question
@@ -28,14 +30,42 @@ class RAGService:
             local_files_only=not settings.allow_remote_models,
         )
 
-    def ingest_path(self, docs_path: str) -> int:
+    def ingest_path(self, docs_path: str, *, restrict_to_docs_root: bool = True) -> int:
         chunks = load_documents(
             docs_path,
             chunk_size=self.settings.chunk_size,
             overlap=self.settings.chunk_overlap,
+            allowed_root=self.settings.docs_root if restrict_to_docs_root else None,
         )
         vectors = self.embedder.encode([chunk.text for chunk in chunks]) if chunks else []
-        return self.vector_store.upsert_chunks(chunks, vectors)
+        docs_root = Path(self.settings.docs_root).resolve()
+        requested = Path(docs_path) if Path(docs_path).is_absolute() else Path.cwd() / docs_path
+        return self.vector_store.upsert_chunks(
+            chunks,
+            vectors,
+            corpus_root=docs_root,
+            # También desde la CLI: si la carpeta está dentro de DOCS_ROOT, se sabe
+            # qué ficheros ya no existen en ese subárbol.
+            prune_prefix=self._prune_prefix(requested, docs_root),
+        )
+
+    @staticmethod
+    def _prune_prefix(requested: Path, docs_root: Path) -> str | None:
+        """Prefijo de clave de corpus del subárbol ingerido (`""` = DOCS_ROOT entero).
+
+        Se sabe qué ficheros ya no existen dentro de la carpeta ingerida, así que la
+        poda se limita a ese subárbol; nunca toca el resto del corpus.
+        """
+        resolved = requested.resolve()
+        if resolved == docs_root:
+            return ""
+        try:
+            relative = resolved.relative_to(docs_root)
+        except ValueError:
+            return None
+        if not resolved.is_dir():
+            return None
+        return relative.as_posix() + "/"
 
     def ask(self, question: str, *, top_k: int | None = None) -> AskResponse:
         warnings = validate_question(question, max_chars=self.settings.request_max_chars)

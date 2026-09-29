@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     qdrant_local_path: str = "/data/qdrant"
     collection_name: str = "secure_rag_docs"
+    # Directorio raíz desde el que `/ingest` puede leer documentos. La API no
+    # acepta rutas fuera de él: sin este límite, cualquier cliente podía
+    # indexar /etc o el home del servicio y leerlo después con `/ask`.
+    docs_root: str = "data/docs"
 
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     llm_model: str = "Qwen/Qwen2.5-1.5B-Instruct"

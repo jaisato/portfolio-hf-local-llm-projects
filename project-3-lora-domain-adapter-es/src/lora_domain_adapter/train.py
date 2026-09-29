@@ -4,7 +4,6 @@ from pathlib import Path
 
 import torch
 import typer
-from peft import PeftModel
 from transformers import DataCollatorForLanguageModeling, Trainer, TrainingArguments, set_seed
 
 from lora_domain_adapter.config import load_config

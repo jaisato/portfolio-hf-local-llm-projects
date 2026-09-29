@@ -38,6 +38,18 @@ make ingest
 make ask QUESTION="¿Cuál es la política de devoluciones?"
 ```
 
+Reingestar es idempotente: los ids de los puntos dependen de la ruta relativa a
+`DOCS_ROOT`, así que la CLI del host y la API del contenedor escriben los mismos
+puntos. Al ingerir `DOCS_ROOT` o una subcarpeta se eliminan los puntos de ficheros
+borrados o vaciados en ese subárbol, incluidos los restos de versiones anteriores
+(rutas relativas al cwd o absolutas de otro montaje que contengan `/data/docs/`;
+ajustable con `LEGACY_DOCS_SUFFIX`). Para cualquier otro resto antiguo, recrea el
+índice desde cero:
+
+```bash
+make reset-index   # = python scripts/ingest.py --docs-path data/docs --reset
+```
+
 Servicios:
 
 - API: `http://localhost:8000`

@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 import typer
-from rich.table import Table
 from rich.console import Console
+from rich.table import Table
 
 from lora_domain_adapter.config import load_config
 from lora_domain_adapter.infer import generate
