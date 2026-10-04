@@ -1,3 +1,6 @@
+# CI: la parte Python (ruff y pytest) de cada subproyecto la ejecuta el workflow
+# reutilizable de jaisato/.github, una llamada por proyecto vía matriz; aquí
+# solo queda el byte-compile, que el reutilizable no cubre.
 name: ci
 
 on:
@@ -8,7 +11,34 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  python:
+    name: Python (${{ matrix.project }})
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - project-1-secure-rag
+          - project-2-agent-sandbox-observability
+          - project-3-lora-domain-adapter-es
+    uses: jaisato/.github/.github/workflows/python-ci.yml@main
+    with:
+      python-versions: '["3.11"]'
+      working-directory: ${{ matrix.project }}
+      cache-dependency-path: ${{ matrix.project }}/pyproject.toml
+      # Cada subproyecto es un paquete pyproject; torch es dependencia declarada,
+      # así que la instalación es lenta la primera vez (la caché de pip ayuda).
+      # ruff y pytest vienen en el extra [dev].
+      install-command: pip install -e ".[dev]"
+      ruff-paths: .
+      # El CI anterior no comprobaba el formato; se deja apagado.
+      ruff-format: false
+      # `python -m pytest` añadía el directorio del proyecto a sys.path (los tests
+      # de project-1 importan `scripts.check_egress`); el reutilizable ejecuta
+      # `pytest`, así que se añade con la opción pythonpath.
+      extra-test-args: -o pythonpath=.
+
+  compileall:
+    name: Byte-compile (${{ matrix.project }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -21,22 +51,13 @@ jobs:
       run:
         working-directory: ${{ matrix.project }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.11"
-          cache: pip
-          cache-dependency-path: ${{ matrix.project }}/pyproject.toml
-      - name: Install project (editable, with dev extras)
-        # Each sub-project is a pyproject package; torch is a declared dependency,
-        # so this step is slow on the first run (pip cache helps afterwards).
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-          pip install ruff pytest
-      - name: Lint (ruff)
-        run: ruff check .
-      - name: Byte-compile
+
+      - name: python -m compileall
         run: python -m compileall -q .
-      - name: Tests
-        run: python -m pytest -q
