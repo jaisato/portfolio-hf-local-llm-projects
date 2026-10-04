@@ -27,7 +27,11 @@ make pull-models
 make up
 ```
 
-Cada proyecto tiene su propio `README.md`, `Makefile`, tests y workflow de GitHub Actions.
+Cada proyecto tiene su propio `README.md`, `Makefile` y tests.
+
+## CI
+
+Hay un único workflow, `.github/workflows/ci.yml`, en la raíz del monorepo: GitHub solo lee los workflows de ahí. En cada push y PR ejecuta, para cada proyecto por separado (una matriz con `working-directory`), `ruff check .`, `pytest` y `python -m compileall` con Python 3.11, usando el workflow reutilizable `python-ci` de `jaisato/.github`. No usa GPU, no descarga modelos y no necesita secretos. Lo que sí los necesita (entrenar y evaluar el LoRA, el test de integración con Docker, el test de egress dentro del contenedor) se ejecuta a mano, como explica el README de cada proyecto.
 
 ## Modelos por defecto
 
@@ -38,7 +42,7 @@ Puedes cambiarlos en `.env` o en `configs/*.yaml`.
 
 ## Publicación
 
-- GitHub: sube cada carpeta como repo independiente para que el portfolio sea claro.
+- GitHub: sube cada carpeta como repo independiente para que el portfolio sea claro. El CI no viaja con la carpeta: copia `.github/workflows/ci.yml` en el repo nuevo y quita la matriz de proyectos (`strategy`, `working-directory`, `cache-dependency-path` y `defaults`); los valores por defecto del reutilizable ya sirven para un repo con un solo proyecto.
 - Hugging Face:
   - Proyecto 1: Space Docker demo con Qdrant local mode.
   - Proyecto 2: Space Docker en modo demo/mock; el sandbox real requiere Docker daemon local.

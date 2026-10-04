@@ -71,6 +71,8 @@ Test de egress real dentro del contenedor:
 make security-egress
 ```
 
+El CI está en la raíz del monorepo (`.github/workflows/ci.yml`): en cada push y PR ejecuta `ruff check .`, `pytest` y `python -m compileall` con Python 3.11. Los tests usan dobles y Qdrant en memoria, así que no descargan modelos ni levantan servicios. `make security-egress` necesita el contenedor levantado y se ejecuta a mano.
+
 ## Publicar como repo GitHub
 
 ```bash
@@ -80,6 +82,8 @@ git add .
 git commit -m "Secure RAG with Hugging Face and Qdrant"
 gh repo create TU_USUARIO/secure-rag-hf-qdrant --source=. --private --push
 ```
+
+El CI no viaja con la carpeta; para añadirlo al repo nuevo, sigue «Publicación» en el README de la raíz.
 
 ## Publicar demo en Hugging Face Spaces
 

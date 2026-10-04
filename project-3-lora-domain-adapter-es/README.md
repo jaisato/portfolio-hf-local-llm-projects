@@ -20,6 +20,15 @@ make infer PROMPT="Un cliente quiere devolver un producto comprado hace 20 días
 
 El adapter queda en `outputs/qwen3-0.6b-ecommerce-es/adapter`.
 
+## Tests
+
+```bash
+make test
+make lint
+```
+
+El CI está en la raíz del monorepo (`.github/workflows/ci.yml`): en cada push y PR ejecuta `ruff check .`, `pytest` (formato del dataset y métricas, sin cargar el modelo) y `python -m compileall` con Python 3.11. `make train`, `make eval` y `make infer` descargan `Qwen/Qwen3-0.6B` y están pensados para la GPU local, así que se ejecutan a mano con los comandos de «Arranque local».
+
 ## Configuración principal
 
 Edita `configs/qwen3_06b_lora.yaml`:
@@ -56,6 +65,8 @@ git add .
 git commit -m "Spanish ecommerce LoRA adapter training pipeline"
 gh repo create TU_USUARIO/lora-ecommerce-es --source=. --private --push
 ```
+
+El CI no viaja con la carpeta; para añadirlo al repo nuevo, sigue «Publicación» en el README de la raíz.
 
 ## Entregables de portfolio
 

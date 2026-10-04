@@ -61,6 +61,8 @@ Test de integración real con Docker:
 DOCKER_INTEGRATION=1 make test
 ```
 
+El CI está en la raíz del monorepo (`.github/workflows/ci.yml`): en cada push y PR ejecuta `ruff check .`, `pytest` y `python -m compileall` con Python 3.11. Sin `DOCKER_INTEGRATION=1` el test de integración se salta, también en CI: necesita la imagen `agent-hf-runtime:local` (`make build-runtime`), así que se ejecuta a mano con el comando de arriba.
+
 ## Publicar en GitHub
 
 ```bash
@@ -69,6 +71,8 @@ git add .
 git commit -m "Sandboxed HF agent with observability"
 gh repo create TU_USUARIO/agent-sandbox-observability --source=. --private --push
 ```
+
+El CI no viaja con la carpeta; para añadirlo al repo nuevo, sigue «Publicación» en el README de la raíz.
 
 ## Publicar demo en Hugging Face Spaces
 
