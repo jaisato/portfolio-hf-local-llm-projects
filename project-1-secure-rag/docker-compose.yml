@@ -1,11 +1,15 @@
 services:
+  # Todos los puertos se publican solo en 127.0.0.1: Qdrant no tiene autenticación
+  # (cualquiera que lo alcance puede leer o borrar la colección), la API no tiene
+  # control de acceso en /ingest y Grafana arranca con admin/admin. Publicados sin IP,
+  # Docker los abre en todas las interfaces del host, también hacia la red local.
   qdrant:
     image: qdrant/qdrant:latest
     restart: unless-stopped
     volumes:
       - ./qdrant_storage:/qdrant/storage
     ports:
-      - "6333:6333"
+      - "127.0.0.1:6333:6333"
     networks:
       - rag_internal
 
@@ -26,7 +30,7 @@ services:
       - ${HF_CACHE_DIR:-/home/your-user/hf-cache}:/models/hf:ro
       - ./data:/app/data:ro
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
       - qdrant
     gpus: all
@@ -40,7 +44,7 @@ services:
       - ./configs/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus_data:/prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     networks:
       - rag_internal
 
@@ -55,7 +59,7 @@ services:
       - ./configs/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - ./grafana_storage:/var/lib/grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     networks:
       - rag_internal
 
