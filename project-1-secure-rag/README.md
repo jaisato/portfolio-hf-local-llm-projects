@@ -56,7 +56,9 @@ Servicios:
 - Métricas: `http://localhost:8000/metrics`
 - Prometheus: `http://localhost:9090`
 - Grafana: `http://localhost:3000` (`admin/admin`)
-- Qdrant: interno en Docker, `http://qdrant:6333`
+- Qdrant: `http://qdrant:6333` dentro de Docker y `http://localhost:6333` desde el host (lo usan `make ingest` y `make ask`)
+
+Todos los puertos se publican solo en `127.0.0.1`: Qdrant no tiene autenticación, `/ingest` tampoco y Grafana usa `admin/admin`, así que no deben quedar accesibles desde la red local.
 
 ## Tests
 
