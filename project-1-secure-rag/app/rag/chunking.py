@@ -71,7 +71,12 @@ def load_documents(
     if not root.exists():
         raise FileNotFoundError(f"No existe docs_path: {root}")
 
-    files = sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in {".md", ".txt", ".pdf"})
+    if root.is_file():
+        files = [root] if root.suffix.lower() in {".md", ".txt", ".pdf"} else []
+    else:
+        files = sorted(
+            p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in {".md", ".txt", ".pdf"}
+        )
     chunks: list[DocumentChunk] = []
     for file_path in files:
         if allowed_root is not None:
