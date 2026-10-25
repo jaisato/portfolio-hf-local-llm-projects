@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 
 import torch
 import typer
 from transformers import DataCollatorForLanguageModeling, Trainer, TrainingArguments, set_seed
 
+from lora_domain_adapter.compat import warmup_argument
 from lora_domain_adapter.config import load_config
 from lora_domain_adapter.data import load_jsonl_dataset, tokenize_dataset
 from lora_domain_adapter.model_utils import attach_lora, load_base_model, load_tokenizer
@@ -44,7 +46,7 @@ def main(config: str = typer.Option(..., "--config", "-c")) -> None:
         gradient_accumulation_steps=int(cfg["gradient_accumulation_steps"]),
         learning_rate=float(cfg["learning_rate"]),
         weight_decay=float(cfg["weight_decay"]),
-        warmup_ratio=float(cfg["warmup_ratio"]),
+        **warmup_argument(float(cfg["warmup_ratio"]), inspect.signature(TrainingArguments).parameters),
         logging_steps=int(cfg["logging_steps"]),
         save_steps=int(cfg["save_steps"]),
         eval_steps=int(cfg["eval_steps"]),
