@@ -17,13 +17,23 @@ def load_jsonl_dataset(path: str | Path) -> Dataset:
     return ds
 
 
+def build_user_content(example: dict[str, Any]) -> str:
+    """El turno `user` de un ejemplo: la instrucción y, si hay, el contexto.
+
+    Lo usan el entrenamiento y la evaluación; si cada uno lo arma a su manera, la
+    evaluación mide al adaptador con un formato de prompt que no vio al entrenar.
+    """
+    user_content = str(example["instruction"]).strip()
+    if example.get("input"):
+        user_content += "\n\nContexto del cliente:\n" + str(example["input"]).strip()
+    return user_content
+
+
 def build_chat_text(example: dict[str, Any], tokenizer, system_prompt: str) -> str:
     for field in ("instruction", "output"):
         if not isinstance(example.get(field), str) or not example[field].strip():
             raise ValueError(f"{field} debe ser texto no vacío")
-    user_content = example["instruction"].strip()
-    if example.get("input"):
-        user_content += "\n\nContexto del cliente:\n" + str(example["input"]).strip()
+    user_content = build_user_content(example)
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_content},

@@ -8,6 +8,7 @@ from rich.console import Console
 from rich.table import Table
 
 from lora_domain_adapter.config import load_config
+from lora_domain_adapter.data import build_user_content
 from lora_domain_adapter.metrics import exact_match, rouge_l
 
 cli = typer.Typer()
@@ -21,7 +22,9 @@ def select_eval_rows(cfg: dict, max_samples: int = 10) -> list[dict]:
         if not eval_path.exists():
             raise FileNotFoundError(f"No existe eval_file: {eval_file}")
         with eval_path.open(encoding="utf-8") as f:
-            return [json.loads(line) for _, line in zip(range(max_samples), f, strict=False)]
+            # Las líneas en blanco (p. ej. la final) no son filas: json.loads("") fallaba.
+            rows = (json.loads(line) for line in f if line.strip())
+            return [row for _, row in zip(range(max_samples), rows, strict=False)]
     with Path(cfg["train_file"]).open(encoding="utf-8") as f:
         all_rows = [json.loads(line) for line in f if line.strip()]
     if len(all_rows) > max_samples:
@@ -45,7 +48,10 @@ def main(config: str = typer.Option(..., "--config", "-c"), max_samples: int = 1
     rouge_values = []
     em_values = []
     for row in rows:
-        prompt = row["instruction"] + ("\n" + row.get("input", "") if row.get("input") else "")
+        # El mismo turno user que en el entrenamiento (data.build_user_content).
+        # Aquí se unía el contexto con un simple salto de línea, sin la cabecera
+        # "Contexto del cliente:", así que se evaluaba otro formato de prompt.
+        prompt = build_user_content(row)
         pred = generate_with_loaded(cfg, prompt, tokenizer, model)
         ref = row["output"]
         r = rouge_l(pred, ref)
