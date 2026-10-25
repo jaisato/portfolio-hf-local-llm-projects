@@ -16,8 +16,11 @@ console = Console()
 
 def select_eval_rows(cfg: dict, max_samples: int = 10) -> list[dict]:
     eval_file = cfg.get("eval_file") or cfg.get("test_file")
-    if eval_file and Path(eval_file).exists():
-        with Path(eval_file).open(encoding="utf-8") as f:
+    if eval_file:
+        eval_path = Path(eval_file)
+        if not eval_path.exists():
+            raise FileNotFoundError(f"No existe eval_file: {eval_file}")
+        with eval_path.open(encoding="utf-8") as f:
             return [json.loads(line) for _, line in zip(range(max_samples), f, strict=False)]
     with Path(cfg["train_file"]).open(encoding="utf-8") as f:
         all_rows = [json.loads(line) for line in f if line.strip()]

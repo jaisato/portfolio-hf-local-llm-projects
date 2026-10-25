@@ -22,8 +22,8 @@ def rouge_l(prediction: str, reference: str) -> float:
     if rouge_scorer is not None:
         scorer = rouge_scorer.RougeScorer(["rougeL"], use_stemmer=False)
         return float(scorer.score(reference, prediction)["rougeL"].fmeasure)
-    pred_tokens = normalize(prediction).split()
-    ref_tokens = normalize(reference).split()
+    pred_tokens = re.findall(r"[a-z0-9]+", normalize(prediction))
+    ref_tokens = re.findall(r"[a-z0-9]+", normalize(reference))
     if not pred_tokens or not ref_tokens:
         return 0.0
     dp = [0] * (len(ref_tokens) + 1)
