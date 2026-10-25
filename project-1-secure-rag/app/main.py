@@ -21,6 +21,11 @@ ASK_COUNTER = Counter("rag_ask_total", "Total RAG ask requests")
 INGEST_COUNTER = Counter("rag_ingest_total", "Total RAG ingest requests")
 RAG_LATENCY = Histogram("rag_pipeline_seconds", "End-to-end RAG pipeline latency")
 
+# Los 500 devolvían `str(exc)` al cliente: rutas del servidor, URLs internas de
+# Qdrant o trazas de transformers. El detalle completo queda en el log
+# (`log.exception`); al cliente sólo le sirve saber que falló el servidor.
+INTERNAL_ERROR_DETAIL = "Error interno; consulta los logs del servicio."
+
 
 @lru_cache
 def get_service() -> RAGService:
@@ -42,7 +47,7 @@ def ingest(request: IngestRequest) -> IngestResponse:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - API boundary
         log.exception("ingest_failed", error=str(exc))
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL) from exc
     INGEST_COUNTER.inc()
     return IngestResponse(chunks_indexed=count, collection_name=settings.collection_name)
 
@@ -57,4 +62,4 @@ def ask(request: AskRequest) -> AskResponse:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:  # noqa: BLE001 - API boundary
             log.exception("ask_failed", error=str(exc))
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
+            raise HTTPException(status_code=500, detail=INTERNAL_ERROR_DETAIL) from exc
