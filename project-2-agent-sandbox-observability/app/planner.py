@@ -60,11 +60,27 @@ Skills disponibles:\n{skill_desc}\n\nTarea: {task}\n"""
         with torch.inference_mode():
             output = self.model.generate(**inputs, max_new_tokens=180, do_sample=False, pad_token_id=self.tokenizer.eos_token_id)
         decoded = self.tokenizer.decode(output[0][inputs["input_ids"].shape[-1] :], skip_special_tokens=True)
+        return self.plan_from_output(decoded, task, skills, explicit_inputs)
+
+    def plan_from_output(
+        self, decoded: str, task: str, skills: list[Skill], explicit_inputs: dict[str, str] | None = None
+    ) -> Plan:
+        """Convierte la salida del modelo en un Plan, o recurre al RulePlanner.
+
+        Antes se aceptaba cualquier `skill_name` que escribiera el modelo (una
+        skill inexistente acababa en un KeyError y un 400 en vez de en el
+        fallback) y los `inputs` que mandaba el usuario se descartaban en
+        cuanto el modelo devolvía JSON válido: el mismo RunRequest daba
+        resultados distintos según el planner. Los inputs explícitos mandan.
+        """
+        explicit_inputs = explicit_inputs or {}
         match = re.search(r"\{.*\}", decoded, re.S)
         if not match:
             return self.fallback.plan(task, skills, explicit_inputs)
         try:
-            data = json.loads(match.group(0))
-            return Plan(**data)
+            plan = Plan(**json.loads(match.group(0)))
         except Exception:
             return self.fallback.plan(task, skills, explicit_inputs)
+        if plan.skill_name not in {s.name for s in skills}:
+            return self.fallback.plan(task, skills, explicit_inputs)
+        return plan.model_copy(update={"inputs": {**plan.inputs, **explicit_inputs}})

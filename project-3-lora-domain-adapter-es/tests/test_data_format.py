@@ -73,3 +73,25 @@ def test_tokenized_dataset_leaves_labels_to_the_collator():
     out = tokenize_dataset(ds, FakeTokenizer(), system_prompt="s", max_seq_length=64)
     assert "labels" not in out.column_names
     assert [len(r["input_ids"]) for r in out.rows] == [3, 7]
+
+
+def test_evaluation_uses_the_training_user_turn(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from lora_domain_adapter.data import build_chat_text, build_user_content
+
+    row = {"instruction": "question", "input": "context", "output": "answer"}
+    tokenizer = Mock()
+    tokenizer.apply_chat_template.return_value = "formatted"
+    build_chat_text(row, tokenizer, "system")
+    trained_user_turn = tokenizer.apply_chat_template.call_args.args[0][1]["content"]
+    assert build_user_content(row) == trained_user_turn
+
+
+def test_eval_file_blank_lines_are_skipped(tmp_path):
+    from lora_domain_adapter.evaluate import select_eval_rows
+
+    eval_file = tmp_path / "eval.jsonl"
+    eval_file.write_text('{"instruction": "a", "output": "b"}\n\n{"instruction": "c", "output": "d"}\n\n', encoding="utf-8")
+    rows = select_eval_rows({"eval_file": str(eval_file)}, max_samples=5)
+    assert [r["instruction"] for r in rows] == ["a", "c"]
