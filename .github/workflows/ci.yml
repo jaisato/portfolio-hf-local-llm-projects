@@ -29,7 +29,14 @@ jobs:
       # Cada subproyecto es un paquete pyproject; torch es dependencia declarada,
       # así que la instalación es lenta la primera vez (la caché de pip ayuda).
       # ruff y pytest vienen en el extra [dev].
-      install-command: pip install -e ".[dev]"
+      # torch solo hace falta en CPU para los tests, y la rueda por defecto de PyPI
+      # arrastra las librerías CUDA 13 (nvidia-*, triton): varios GB que el 30-10
+      # dejaron al runner sin disco («No space left on device») en los tres
+      # subproyectos. Se instala antes desde el índice CPU y `.[dev]` la da por
+      # satisfecha.
+      install-command: |
+        pip install --index-url https://download.pytorch.org/whl/cpu torch
+        pip install -e ".[dev]"
       ruff-paths: .
       # El CI anterior no comprobaba el formato; se deja apagado.
       ruff-format: false
