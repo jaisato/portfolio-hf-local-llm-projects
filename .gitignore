@@ -28,8 +28,9 @@ dist/
 !project-1-secure-rag/data/docs/*.md
 !project-3-lora-domain-adapter-es/data/raw/ecommerce_es_seed.jsonl
 
-# HF / models / outputs
+# HF / models / outputs (.cache/: HF_HOME=./.cache/huggingface de los .env.example)
 hf-cache/
+.cache/
 models/
 outputs/
 storage/

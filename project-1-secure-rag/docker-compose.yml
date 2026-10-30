@@ -27,7 +27,7 @@ services:
       HF_DATASETS_OFFLINE: "1"
       ALLOW_REMOTE_MODELS: "false"
     volumes:
-      - ${HF_CACHE_DIR:-/home/your-user/hf-cache}:/models/hf:ro
+      - ${HF_CACHE_DIR:-./.cache/huggingface}:/models/hf:ro
       - ./data:/app/data:ro
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"

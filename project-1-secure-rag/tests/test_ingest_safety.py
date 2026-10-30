@@ -292,3 +292,10 @@ def test_legacy_alias_does_not_delete_nested_file_with_same_key(tmp_path, monkey
     store.upsert_chunks(chunks, [[1.0, 0.0, 0.0]] * len(chunks), corpus_root=root)
     records, _ = store.client.scroll("c", limit=100, with_payload=True)
     assert sorted(r.payload["document"] for r in records) == ["a.md", "data/docs/a.md"]
+
+
+def test_single_file_with_unsupported_suffix_is_rejected(tmp_path):
+    root = tmp_path / "docs"
+    _write(root / "datos.csv", "a;b\n1;2")
+    with pytest.raises(ValueError, match="no soportado"):
+        load_documents(root / "datos.csv", chunk_size=100, overlap=10, allowed_root=root)
