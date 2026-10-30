@@ -72,7 +72,11 @@ def load_documents(
         raise FileNotFoundError(f"No existe docs_path: {root}")
 
     if root.is_file():
-        files = [root] if root.suffix.lower() in {".md", ".txt", ".pdf"} else []
+        if root.suffix.lower() not in {".md", ".txt", ".pdf"}:
+            # Un fichero suelto con formato no soportado devolvía [] en silencio (API 200
+            # con chunks_indexed=0) mientras read_text_file rechaza ese mismo formato.
+            raise ValueError(f"Formato no soportado: {root.name} (solo .md, .txt y .pdf)")
+        files = [root]
     else:
         files = sorted(
             p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in {".md", ".txt", ".pdf"}

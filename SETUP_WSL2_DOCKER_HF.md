@@ -72,12 +72,15 @@ gh auth login
 Guarda cachés y repos dentro del filesystem de WSL2, no en `/mnt/c`, para evitar I/O lento:
 
 ```bash
-mkdir -p ~/code ~/hf-cache
-export HF_HOME=~/hf-cache
+mkdir -p ~/code
 ```
 
-Puedes añadirlo a `~/.bashrc`:
+Los `.env.example` de cada proyecto apuntan `HF_HOME` a `./.cache/huggingface`, dentro del propio
+proyecto e ignorado por git, así que los modelos se descargan junto al código sin configurar nada
+más. Si prefieres una sola caché compartida entre proyectos, define en tu `.env`
+`HF_HOME=$HOME/hf-cache` y, para el `docker-compose.yml` de project-1, `HF_CACHE_DIR=$HOME/hf-cache`:
 
 ```bash
+mkdir -p ~/hf-cache
 echo 'export HF_HOME=$HOME/hf-cache' >> ~/.bashrc
 ```

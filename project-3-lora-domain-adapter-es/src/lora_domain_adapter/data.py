@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +17,31 @@ def load_jsonl_dataset(path: str | Path) -> Dataset:
     if missing:
         raise ValueError(f"Faltan columnas requeridas: {missing}")
     return ds
+
+
+def held_out_rows(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """El tramo de evaluación tal y como lo separa el entrenamiento: mismo split y semilla.
+
+    `train_test_split` baraja, así que las últimas filas de `train_file` no son el
+    tramo retenido: casi todas están en el de entrenamiento.
+    """
+    dataset = load_jsonl_dataset(cfg["train_file"])
+    split = dataset.train_test_split(
+        test_size=float(cfg.get("test_size", 0.1)), seed=int(cfg.get("seed", 42))
+    )
+    return [dict(row) for row in split["test"]]
+
+
+def write_jsonl(rows: Iterable[dict[str, Any]], path: str | Path) -> int:
+    """Escribe filas como JSONL (una por línea) y devuelve cuántas ha escrito."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = 0
+    with path.open("w", encoding="utf-8") as f:
+        for row in rows:
+            f.write(json.dumps(dict(row), ensure_ascii=False) + "\n")
+            n += 1
+    return n
 
 
 def build_user_content(example: dict[str, Any]) -> str:
