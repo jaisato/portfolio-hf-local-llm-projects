@@ -1,4 +1,5 @@
-ARG BASE_IMAGE=pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+# transformers 5 exige torch >= 2.6 (con 2.5.1 ni siquiera lo detecta); CUDA 12.8 como en hf-qlora.
+ARG BASE_IMAGE=pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
 FROM ${BASE_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
