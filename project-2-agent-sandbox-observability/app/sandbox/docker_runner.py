@@ -14,6 +14,22 @@ from app.skill_registry import Skill
 # PID del host con un fork bomb pese a los límites de CPU y memoria.
 PIDS_LIMIT = 128
 
+# Tope de la salida de una herramienta. `container.logs()` devolvía todo de una
+# vez, así que una herramienta que escribiera sin parar llenaba la memoria de
+# la API (y el log json-file del daemon, en el disco del host, hasta el
+# timeout). El daemon guarda como mucho LOG_MAX_SIZE y aquí se recorta a
+# MAX_OUTPUT_CHARS lo que vuelve en la respuesta.
+LOG_MAX_SIZE = "1m"
+MAX_OUTPUT_CHARS = 64_000
+TRUNCATED_NOTICE = "\n[... salida recortada ...]"
+
+
+def truncate_output(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
+    """Los primeros `limit` caracteres de `text`, con un aviso si sobraba."""
+    if len(text) <= limit:
+        return text
+    return text[:limit] + TRUNCATED_NOTICE
+
 
 class DockerSandboxRunner:
     def __init__(self, *, work_dir: str | Path = "work", policy: ContainerPolicy | None = None) -> None:
@@ -68,9 +84,13 @@ class DockerSandboxRunner:
                 working_dir="/work",
                 volumes={str(self.work_dir): {"bind": "/work", "mode": "rw"}},
                 tmpfs={"/tmp": "rw,noexec,nosuid,size=64m"},
+                log_config=docker.types.LogConfig(
+                    type=docker.types.LogConfig.types.JSON,
+                    config={"max-size": LOG_MAX_SIZE, "max-file": "1"},
+                ),
             )
             result = container.wait(timeout=timeout)
-            logs = container.logs(stdout=True, stderr=True).decode("utf-8", errors="replace")
+            logs = truncate_output(container.logs(stdout=True, stderr=True).decode("utf-8", errors="replace"))
             exit_code = int(result.get("StatusCode", 1))
             stdout = logs if exit_code == 0 else ""
             stderr = "" if exit_code == 0 else logs

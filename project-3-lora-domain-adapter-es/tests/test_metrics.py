@@ -68,3 +68,26 @@ def test_select_eval_rows_raises_when_explicit_eval_file_missing(tmp_path) -> No
 
 def test_rouge_l_ignores_trailing_punctuation() -> None:
     assert rouge_l("hola.", "hola") == 1.0
+
+
+@pytest.fixture(params=["rouge_score", "fallback"])
+def rouge_backend(request, monkeypatch):
+    from lora_domain_adapter import metrics
+
+    if request.param == "rouge_score":
+        if metrics.rouge_scorer is None:
+            pytest.skip("rouge_score no instalado")
+    else:
+        monkeypatch.setattr(metrics, "rouge_scorer", None)
+    return metrics.rouge_l
+
+
+def test_rouge_l_does_not_split_words_at_accents(rouge_backend) -> None:
+    # Con [a-z0-9] «información» y «formación» compartían el trozo «n».
+    assert rouge_backend("información", "formación") == 0.0
+    # «camión» es una palabra, no «cami» + «n»: 1 de 2 palabras en cada lado.
+    assert rouge_backend("camión rápido", "camión lento") == pytest.approx(0.5)
+
+
+def test_rouge_l_identical_spanish_text_is_one(rouge_backend) -> None:
+    assert rouge_backend("La devolución tarda 30 días.", "la devolución tarda 30 días") == pytest.approx(1.0)
