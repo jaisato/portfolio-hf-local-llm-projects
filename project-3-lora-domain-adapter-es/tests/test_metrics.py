@@ -40,8 +40,10 @@ def test_select_eval_rows_reproduces_the_training_split_without_saved_file(tmp_p
     _write_rows(train, 20)
     cfg = {"train_file": str(train), "output_dir": str(tmp_path / "out"), "test_size": 0.25, "seed": 7}
     rows = select_eval_rows(cfg, max_samples=50)
-    expected = datasets.load_dataset("json", data_files=str(train), split="train")
-    expected = expected.train_test_split(test_size=0.25, seed=7)["test"]
+    from lora_domain_adapter.data import split_train_eval
+
+    dataset = datasets.load_dataset("json", data_files=str(train), split="train")
+    _, expected = split_train_eval(dataset, test_size=0.25, seed=7)  # el mismo que usa `train`
     assert [r["instruction"] for r in rows] == list(expected["instruction"])
     assert len(rows) == 5
 

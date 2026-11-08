@@ -37,42 +37,125 @@ def test_valid_chat_keeps_context_and_target():
     assert messages[2] == {"role": "assistant", "content": "answer"}
 
 
-def test_tokenized_dataset_leaves_labels_to_the_collator():
+class CharChatTokenizer:
+    """Tokenizador de juguete: un id por carácter y una plantilla tipo ChatML/Qwen3."""
+
+    eos = "\x03"
+
+    def apply_chat_template(self, messages, tokenize, add_generation_prompt, **kwargs):
+        text = "".join(f"<{m['role']}>{m['content']}{self.eos}" for m in messages)
+        return text + ("<assistant>" if add_generation_prompt else "")
+
+    def __call__(self, texts, truncation, max_length):
+        ids = [[ord(c) for c in t][:max_length] for t in texts]
+        return {"input_ids": ids, "attention_mask": [[1] * len(i) for i in ids]}
+
+
+def test_loss_only_covers_the_answer_and_its_eos():
+    from datasets import Dataset
+
+    from lora_domain_adapter.data import IGNORE_INDEX, tokenize_dataset
+
+    ds = Dataset.from_list([{"instruction": "pregunta", "input": "", "output": "respuesta"}])
+    row = tokenize_dataset(ds, CharChatTokenizer(), system_prompt="sys", max_seq_length=512)[0]
+    assert len(row["labels"]) == len(row["input_ids"])
+    trained = "".join(chr(i) for i, label in zip(row["input_ids"], row["labels"], strict=True) if label != IGNORE_INDEX)
+    # Ni el system prompt ni la pregunta cuentan para la pérdida; el EOS que cierra la respuesta sí.
+    assert trained == "respuesta" + CharChatTokenizer.eos
+    masked = [label for label in row["labels"] if label == IGNORE_INDEX]
+    assert len(masked) == len("<system>sys\x03<user>pregunta\x03<assistant>")
+
+
+def test_rows_without_answer_tokens_are_dropped():
+    from datasets import Dataset
+
     from lora_domain_adapter.data import tokenize_dataset
 
-    class FakeDataset:
-        def __init__(self, rows):
-            self.rows = rows
-
-        @property
-        def column_names(self):
-            return list(self.rows[0].keys())
-
-        def map(self, fn, batched=False, remove_columns=None):
-            remove = set(remove_columns or [])
-            if batched:
-                batch = {k: [r[k] for r in self.rows] for k in self.column_names}
-                out = fn(batch)
-                return FakeDataset([{k: out[k][i] for k in out} for i in range(len(self.rows))])
-            rows = [{**r, **fn(r)} for r in self.rows]
-            rows = [{k: v for k, v in r.items() if k not in remove} for r in rows]
-            return FakeDataset(rows)
-
-    class FakeTokenizer:
-        def apply_chat_template(self, messages, tokenize, add_generation_prompt, **kwargs):
-            return " ".join(m["content"] for m in messages)
-
-        def __call__(self, texts, truncation, max_length):
-            ids = [[1] * min(len(t.split()), max_length) for t in texts]
-            return {"input_ids": ids, "attention_mask": [[1] * len(i) for i in ids]}
-
-    ds = FakeDataset([
-        {"instruction": "a", "input": "", "output": "b"},
-        {"instruction": "a larger question", "input": "", "output": "b c d"},
+    ds = Dataset.from_list([
+        {"instruction": "pregunta muy larga " * 10, "input": "", "output": "respuesta"},
+        {"instruction": "corta", "input": "", "output": "si"},
     ])
-    out = tokenize_dataset(ds, FakeTokenizer(), system_prompt="s", max_seq_length=64)
-    assert "labels" not in out.column_names
-    assert [len(r["input_ids"]) for r in out.rows] == [3, 7]
+    out = tokenize_dataset(ds, CharChatTokenizer(), system_prompt="sys", max_seq_length=40)
+    # La primera no deja sitio para la respuesta dentro de max_seq_length: se descarta.
+    assert len(out) == 1
+    assert "".join(chr(i) for i in out[0]["input_ids"]).startswith("<system>sys")
+
+
+def test_collator_pads_labels_with_ignore_index():
+    pytest = __import__("pytest")
+    pytest.importorskip("transformers")
+    from tokenizers import Tokenizer
+    from tokenizers.models import WordLevel
+    from tokenizers.pre_tokenizers import WhitespaceSplit
+    from transformers import PreTrainedTokenizerFast
+
+    from lora_domain_adapter.data import IGNORE_INDEX, make_collator
+
+    backend = Tokenizer(WordLevel({"<pad>": 0, "<unk>": 1, "a": 2, "b": 3}, unk_token="<unk>"))
+    backend.pre_tokenizer = WhitespaceSplit()
+    tokenizer = PreTrainedTokenizerFast(tokenizer_object=backend, pad_token="<pad>", unk_token="<unk>")
+    tokenizer.padding_side = "right"
+    features = [
+        {"input_ids": [2, 3, 2], "attention_mask": [1, 1, 1], "labels": [IGNORE_INDEX, 3, 2]},
+        {"input_ids": [2], "attention_mask": [1], "labels": [2]},
+    ]
+    batch = make_collator(tokenizer, return_tensors="np")(features)
+    assert batch["input_ids"].shape == batch["labels"].shape == (2, 8)  # pad_to_multiple_of=8
+    assert batch["labels"][1].tolist() == [2] + [IGNORE_INDEX] * 7
+    assert batch["attention_mask"][1].tolist() == [1] + [0] * 7
+
+
+def _rows_with_duplicates():
+    rows = [{"instruction": "Responde.", "input": "No he recibido el seguimiento.", "output": "Revisa spam."}] * 30
+    rows += [
+        {"instruction": "Responde.", "input": f"Quiero devolver el pedido {i}.", "output": "Tienes 30 días."}
+        for i in range(20)
+    ]
+    rows += [{"instruction": "Responde.", "input": "Quiero devolver el pedido 3. ", "output": "Tienes 30 días."}]
+    return rows
+
+
+def test_split_never_puts_the_same_question_on_both_sides():
+    from datasets import Dataset
+
+    from lora_domain_adapter.data import prompt_key, split_train_eval
+
+    ds = Dataset.from_list(_rows_with_duplicates())
+    for seed in range(5):
+        train, held_out = split_train_eval(ds, test_size=0.2, seed=seed)
+        train_keys = {prompt_key(r) for r in train}
+        eval_keys = [prompt_key(r) for r in held_out]
+        assert not train_keys & set(eval_keys)
+        assert len(eval_keys) == len(set(eval_keys))  # una fila por pregunta
+        # 1 + 20 preguntas distintas («pedido 3. » es la misma que «pedido 3.»). Con el reparto
+        # por filas de antes, las 30 copias de la misma consulta caían a los dos lados.
+        assert len(train_keys) + len(eval_keys) == 21
+    # Determinista con la misma semilla.
+    assert split_train_eval(ds, test_size=0.2, seed=7)[1]["input"] == split_train_eval(ds, test_size=0.2, seed=7)[1]["input"]
+
+
+def test_split_needs_two_distinct_questions():
+    from datasets import Dataset
+
+    from lora_domain_adapter.data import split_train_eval
+
+    ds = Dataset.from_list(_rows_with_duplicates()[:30])
+    pytest = __import__("pytest")
+    with pytest.raises(ValueError, match="dos preguntas"):
+        split_train_eval(ds, test_size=0.2, seed=0)
+
+
+def test_held_out_rows_are_the_training_eval_split(tmp_path):
+    from datasets import Dataset
+
+    from lora_domain_adapter.data import held_out_rows, split_train_eval, write_jsonl
+
+    rows = _rows_with_duplicates()
+    train_file = tmp_path / "train.jsonl"
+    write_jsonl(rows, train_file)
+    cfg = {"train_file": str(train_file), "test_size": 0.25, "seed": 3}
+    _, expected = split_train_eval(Dataset.from_list(rows), test_size=0.25, seed=3)
+    assert held_out_rows(cfg) == [dict(r) for r in expected]
 
 
 def test_evaluation_uses_the_training_user_turn(tmp_path, monkeypatch):
