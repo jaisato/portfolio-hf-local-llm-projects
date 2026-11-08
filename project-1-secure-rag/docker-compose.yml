@@ -1,10 +1,14 @@
 services:
+  # Imágenes con versión fijada (las que eran `latest` el 2026-11-08): con `latest` cada
+  # `docker compose pull` podía traer otra major de Qdrant, Prometheus o Grafana sin que nada
+  # cambiara en el repo. Para subir de versión, cambia la etiqueta aquí y prueba el stack.
+  #
   # Todos los puertos se publican solo en 127.0.0.1: Qdrant no tiene autenticación
   # (cualquiera que lo alcance puede leer o borrar la colección), la API no tiene
   # control de acceso en /ingest y Grafana arranca con admin/admin. Publicados sin IP,
   # Docker los abre en todas las interfaces del host, también hacia la red local.
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.20.0
     restart: unless-stopped
     volumes:
       - ./qdrant_storage:/qdrant/storage
@@ -38,7 +42,7 @@ services:
       - rag_internal
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.16.0
     restart: unless-stopped
     volumes:
       - ./configs/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -49,7 +53,7 @@ services:
       - rag_internal
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.3.0
     restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: admin
