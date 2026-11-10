@@ -5,11 +5,17 @@ from pathlib import Path
 
 import torch
 import typer
-from transformers import DataCollatorForLanguageModeling, Trainer, TrainingArguments, set_seed
+from transformers import Trainer, TrainingArguments, set_seed
 
 from lora_domain_adapter.compat import warmup_argument
 from lora_domain_adapter.config import load_config
-from lora_domain_adapter.data import load_jsonl_dataset, tokenize_dataset, write_jsonl
+from lora_domain_adapter.data import (
+    load_jsonl_dataset,
+    make_collator,
+    split_train_eval,
+    tokenize_dataset,
+    write_jsonl,
+)
 from lora_domain_adapter.model_utils import attach_lora, load_base_model, load_tokenizer
 
 cli = typer.Typer()
@@ -26,16 +32,20 @@ def main(config: str = typer.Option(..., "--config", "-c")) -> None:
 
     tokenizer = load_tokenizer(cfg["model_name"])
     dataset = load_jsonl_dataset(cfg["train_file"])
-    split = dataset.train_test_split(test_size=float(cfg.get("test_size", 0.1)), seed=int(cfg.get("seed", 42)))
+    # Sin preguntas compartidas entre train y eval (ver split_train_eval).
+    train_rows, eval_rows = split_train_eval(
+        dataset, test_size=float(cfg.get("test_size", 0.1)), seed=int(cfg.get("seed", 42))
+    )
+    print(f"Split: {len(train_rows)} filas de train y {len(eval_rows)} preguntas distintas de eval")
     # El tramo retenido se guarda para que `evaluate` mida sobre él y no sobre filas de
-    # entrenamiento (train_test_split baraja: la cola del fichero no era el tramo retenido).
-    write_jsonl(split["test"], output_dir / "eval.jsonl")
+    # entrenamiento (el reparto baraja: la cola del fichero no era el tramo retenido).
+    write_jsonl(eval_rows, output_dir / "eval.jsonl")
 
     tokenized_train = tokenize_dataset(
-        split["train"], tokenizer, system_prompt=cfg["system_prompt"], max_seq_length=int(cfg["max_seq_length"])
+        train_rows, tokenizer, system_prompt=cfg["system_prompt"], max_seq_length=int(cfg["max_seq_length"])
     )
     tokenized_eval = tokenize_dataset(
-        split["test"], tokenizer, system_prompt=cfg["system_prompt"], max_seq_length=int(cfg["max_seq_length"])
+        eval_rows, tokenizer, system_prompt=cfg["system_prompt"], max_seq_length=int(cfg["max_seq_length"])
     )
 
     model = load_base_model(cfg["model_name"], load_in_4bit=bool(cfg.get("load_in_4bit", True)))
@@ -67,7 +77,7 @@ def main(config: str = typer.Option(..., "--config", "-c")) -> None:
         args=args,
         train_dataset=tokenized_train,
         eval_dataset=tokenized_eval,
-        data_collator=DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False),
+        data_collator=make_collator(tokenizer),
     )
     trainer.train()
     trainer.save_model(str(adapter_dir))

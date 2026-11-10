@@ -5,6 +5,8 @@ import time
 from pathlib import Path
 
 import docker
+from requests.exceptions import ConnectionError as RequestsConnectionError
+from requests.exceptions import ReadTimeout
 
 from app.models import Plan, RunResult
 from app.sandbox.policy import ContainerPolicy, resolve_work_dir
@@ -24,11 +26,26 @@ MAX_OUTPUT_CHARS = 64_000
 TRUNCATED_NOTICE = "\n[... salida recortada ...]"
 
 
+# Código de salida de una herramienta que no termina a tiempo (el de `timeout(1)`).
+TIMEOUT_EXIT_CODE = 124
+
+
 def truncate_output(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
     """Los primeros `limit` caracteres de `text`, con un aviso si sobraba."""
     if len(text) <= limit:
         return text
     return text[:limit] + TRUNCATED_NOTICE
+
+
+def is_wait_timeout(exc: Exception) -> bool:
+    """Si `container.wait(timeout=...)` ha vencido su plazo, y no fallado por otra cosa.
+
+    docker-py documenta `ReadTimeout`; con algunas combinaciones de requests/urllib3 el
+    mismo plazo vencido llega como `ConnectionError("... Read timed out.")`.
+    """
+    if isinstance(exc, ReadTimeout):
+        return True
+    return isinstance(exc, RequestsConnectionError) and "timed out" in str(exc).lower()
 
 
 class DockerSandboxRunner:
@@ -68,6 +85,12 @@ class DockerSandboxRunner:
         cpus = float(skill.policy.get("cpus", 1))
         started = time.perf_counter()
         container = None
+        # Solo el plazo vencido es un resultado de la herramienta (exit 124). Cualquier otro
+        # fallo -daemon caído, imagen ausente, error de la API de Docker- se propaga: antes
+        # todo acababa en un RunResult con exit 124 y `stderr=str(exc)`, que devolvía al
+        # cliente, en un 200, el socket del daemon, la URL de la API y el nombre de la imagen,
+        # y lo presentaba como un timeout. POST /run lo convierte en un 500 genérico con el
+        # detalle en el log, como el resto de errores internos.
         try:
             container = self.client.containers.run(
                 image=skill.image,
@@ -89,15 +112,20 @@ class DockerSandboxRunner:
                     config={"max-size": LOG_MAX_SIZE, "max-file": "1"},
                 ),
             )
-            result = container.wait(timeout=timeout)
-            logs = truncate_output(container.logs(stdout=True, stderr=True).decode("utf-8", errors="replace"))
-            exit_code = int(result.get("StatusCode", 1))
-            stdout = logs if exit_code == 0 else ""
-            stderr = "" if exit_code == 0 else logs
-        except Exception as exc:  # noqa: BLE001 - sandbox boundary
-            exit_code = 124
-            stdout = ""
-            stderr = str(exc)
+            try:
+                result = container.wait(timeout=timeout)
+            except (ReadTimeout, RequestsConnectionError) as exc:
+                if not is_wait_timeout(exc):
+                    raise
+                # El contenedor sigue en marcha: el `finally` lo mata y lo borra.
+                exit_code = TIMEOUT_EXIT_CODE
+                stdout = ""
+                stderr = f"La herramienta superó el tiempo máximo de {timeout} s y se ha detenido."
+            else:
+                logs = truncate_output(container.logs(stdout=True, stderr=True).decode("utf-8", errors="replace"))
+                exit_code = int(result.get("StatusCode", 1))
+                stdout = logs if exit_code == 0 else ""
+                stderr = "" if exit_code == 0 else logs
         finally:
             if container is not None:
                 try:
