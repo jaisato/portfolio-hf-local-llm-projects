@@ -22,7 +22,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.2", "pytest-mock>=3.14", "ruff>=0.6", "mypy>=1.10"]
+# httpx2 es el cliente HTTP del TestClient de FastAPI/Starlette (tests/test_api_errors.py).
+# Sin declararlo solo llegaba de rebote, por transformers -> huggingface-hub.
+dev = ["pytest>=8.2", "pytest-mock>=3.14", "ruff>=0.6", "mypy>=1.10", "httpx2>=2.0"]
 
 [tool.ruff]
 line-length = 100

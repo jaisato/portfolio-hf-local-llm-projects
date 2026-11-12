@@ -1,10 +1,7 @@
 import pytest
+from fastapi.testclient import TestClient
 
-pytest.importorskip("httpx")
-
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app import main  # noqa: E402
+from app import main
 
 
 class _Agent:
