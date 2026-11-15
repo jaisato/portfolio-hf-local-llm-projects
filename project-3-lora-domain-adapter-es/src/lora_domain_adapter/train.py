@@ -7,7 +7,7 @@ import torch
 import typer
 from transformers import Trainer, TrainingArguments, set_seed
 
-from lora_domain_adapter.compat import warmup_argument
+from lora_domain_adapter.compat import quantize_4bit, warmup_argument
 from lora_domain_adapter.config import load_config
 from lora_domain_adapter.data import (
     load_jsonl_dataset,
@@ -48,8 +48,10 @@ def main(config: str = typer.Option(..., "--config", "-c")) -> None:
         eval_rows, tokenizer, system_prompt=cfg["system_prompt"], max_seq_length=int(cfg["max_seq_length"])
     )
 
-    model = load_base_model(cfg["model_name"], load_in_4bit=bool(cfg.get("load_in_4bit", True)))
-    model = attach_lora(model, cfg)
+    # Una sola decisión para cargar en 4 bits, preparar el modelo y elegir optimizador.
+    quantized = quantize_4bit(cfg, cuda_available=torch.cuda.is_available())
+    model = load_base_model(cfg["model_name"], load_in_4bit=quantized)
+    model = attach_lora(model, cfg, quantized=quantized)
     model.print_trainable_parameters()
 
     args = TrainingArguments(
@@ -69,7 +71,7 @@ def main(config: str = typer.Option(..., "--config", "-c")) -> None:
         bf16=bool(cfg.get("bf16", False)),
         report_to=[],
         remove_unused_columns=False,
-        optim="paged_adamw_8bit" if bool(cfg.get("load_in_4bit", True)) else "adamw_torch",
+        optim="paged_adamw_8bit" if quantized else "adamw_torch",
     )
 
     trainer = Trainer(

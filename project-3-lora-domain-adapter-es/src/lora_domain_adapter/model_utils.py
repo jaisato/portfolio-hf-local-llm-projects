@@ -25,8 +25,10 @@ def load_base_model(model_name: str, *, load_in_4bit: bool):
     return AutoModelForCausalLM.from_pretrained(model_name, **kwargs)
 
 
-def attach_lora(model, cfg: dict):
-    if cfg.get("load_in_4bit", False):
+def attach_lora(model, cfg: dict, *, quantized: bool):
+    """Añade LoRA; `quantized` dice si `load_base_model` cargó el modelo en 4 bits (ver
+    `compat.quantize_4bit`), que es cuando hace falta `prepare_model_for_kbit_training`."""
+    if quantized:
         model = prepare_model_for_kbit_training(model)
     peft_config = LoraConfig(
         task_type=TaskType.CAUSAL_LM,
