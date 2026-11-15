@@ -30,7 +30,7 @@ class LocalLLM:
 
         kwargs = {
             "device_map": "auto",
-            "torch_dtype": "auto",
+            "dtype": "auto",
             "local_files_only": self.local_files_only,
         }
         if self.enable_4bit and torch.cuda.is_available():

@@ -14,7 +14,7 @@ def load_tokenizer(model_name: str):
 
 
 def load_base_model(model_name: str, *, load_in_4bit: bool):
-    kwargs = {"device_map": "auto", "torch_dtype": "auto"}
+    kwargs = {"device_map": "auto", "dtype": "auto"}
     if load_in_4bit and torch.cuda.is_available():
         kwargs["quantization_config"] = BitsAndBytesConfig(
             load_in_4bit=True,
