@@ -40,6 +40,28 @@ Hay un único workflow, `.github/workflows/ci.yml`, en la raíz del monorepo: Gi
 
 Puedes cambiarlos en `.env` o en `configs/*.yaml`.
 
+## Pendiente: torch de las imágenes Docker
+
+`project-1-secure-rag/Dockerfile` y `project-2-agent-sandbox-observability/runtime/Dockerfile.hf` parten de
+`pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime`, y `torch>=2.3` en los `pyproject.toml` no obliga a actualizarlo.
+`pip-audit` da nueve avisos para torch 2.8.0, entre ellos el salto del unpickler `weights_only` de `torch.load`
+(PYSEC-2026-2286 y PYSEC-2026-1856, corregidos en 2.10.0) y PYSEC-2025-194 (`torch.jit.script`, corregido en
+2.13.0); 2.13.0 es la primera versión sin avisos. No se ha cambiado todavía porque las imágenes nuevas no son
+un cambio de etiqueta (comprobado el 2026-11-15 en los metadatos de Docker Hub, sin construirlas):
+
+- Para torch 2.13.0, 2.14.0 y 2.14.1 solo hay etiquetas `-cuda12.6-cudnn9-runtime`, `-cuda13.0-cudnn9-runtime` y
+  `-cuda13.2-cudnn9-runtime` (ninguna 12.8 o 12.9). Con las de CUDA 13 hace falta un driver que la soporte.
+- Son Ubuntu 24.04 con el Python 3.12 del sistema (`python-is-python3`) y los paquetes en
+  `/usr/local/lib/python3.12`: `/usr/lib/python3.12/EXTERNALLY-MANAGED` existe, así que `pip install` falla
+  sin `ENV PIP_BREAK_SYSTEM_PACKAGES=1` o un entorno virtual con `--system-site-packages`.
+- Traen el usuario `ubuntu` con UID 1000: el `useradd -u 1000 sandbox` de `Dockerfile.hf` falla si antes no se
+  hace `userdel --remove ubuntu` (el runner ejecuta las herramientas como `1000:1000`).
+
+La migración es cambiar la base en los dos Dockerfiles con esos dos ajustes, subir el suelo a `torch>=2.13.0`
+en los tres `pyproject.toml` y en `runtime/requirements-runtime.txt`, y construir y probar las dos imágenes
+en la GPU local. Hay una tercera base, más antigua: el Dockerfile que `project-1-secure-rag/scripts/hf_upload_space.py`
+escribe para el Space parte de `pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime` y hay que migrarlo con las otras dos.
+
 ## Publicación
 
 - GitHub: sube cada carpeta como repo independiente para que el portfolio sea claro. El CI no viaja con la carpeta: copia `.github/workflows/ci.yml` en el repo nuevo y quita la matriz de proyectos (`strategy`, `working-directory`, `cache-dependency-path` y `defaults`); los valores por defecto del reutilizable ya sirven para un repo con un solo proyecto.

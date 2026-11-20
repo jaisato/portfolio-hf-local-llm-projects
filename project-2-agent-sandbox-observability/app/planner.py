@@ -43,7 +43,7 @@ class HFPlanner:
         import torch
         from transformers import AutoModelForCausalLM, BitsAndBytesConfig
 
-        kwargs = {"device_map": "auto", "torch_dtype": "auto", "local_files_only": self.local_files_only}
+        kwargs = {"device_map": "auto", "dtype": "auto", "local_files_only": self.local_files_only}
         if self.enable_4bit and torch.cuda.is_available():
             kwargs["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=torch.float16)
         return AutoModelForCausalLM.from_pretrained(self.model_name, **kwargs)
