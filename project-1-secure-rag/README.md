@@ -60,6 +60,8 @@ Servicios:
 
 Todos los puertos se publican solo en `127.0.0.1`: Qdrant no tiene autenticación, `/ingest` tampoco y Grafana usa `admin/admin`, así que no deben quedar accesibles desde la red local.
 
+Los cuatro servicios están en `rag_internal`, una red `internal: true` sin salida a Internet, y Docker no publica los puertos de un contenedor que solo está en redes internas. Por eso los publica el servicio `gateway` (nginx en modo `stream`, `configs/gateway/nginx.conf`), el único que está además en la red `edge`: recibe en `127.0.0.1` y reenvía cada conexión al servicio por la red interna. La API sigue sin salida a Internet, que es lo que comprueba `make security-egress`.
+
 ## Tests
 
 ```bash
