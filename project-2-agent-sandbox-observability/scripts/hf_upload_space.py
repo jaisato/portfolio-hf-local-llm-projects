@@ -56,8 +56,12 @@ def main() -> None:
     parser.add_argument("--repo-id", required=True)
     parser.add_argument("--private", default="true", choices=["true", "false"])
     args = parser.parse_args()
+    private = args.private == "true"
     api = HfApi()
-    api.create_repo(repo_id=args.repo_id, repo_type="space", space_sdk="docker", private=args.private == "true", exist_ok=True)
+    api.create_repo(repo_id=args.repo_id, repo_type="space", space_sdk="docker", private=private, exist_ok=True)
+    # create_repo(exist_ok=True) no toca la visibilidad de un repo que ya existe: con
+    # --private true sobre uno público se publicaba en él sin ningún aviso.
+    api.update_repo_settings(repo_id=args.repo_id, repo_type="space", private=private)
     api.upload_folder(repo_id=args.repo_id, repo_type="space", folder_path=str(stage_space()))
     print(f"Subido Space demo: {args.repo_id}")
 
