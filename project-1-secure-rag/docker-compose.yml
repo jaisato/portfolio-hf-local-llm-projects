@@ -3,6 +3,14 @@ services:
   # `docker compose pull` podía traer otra major de Qdrant, Prometheus o Grafana sin que nada
   # cambiara en el repo. Para subir de versión, cambia la etiqueta aquí y prueba el stack.
   #
+  # Red: qdrant, api, prometheus y grafana están solo en `rag_internal`, una red
+  # `internal: true` sin salida a Internet (es lo que comprueba `make security-egress`).
+  # Docker no publica los puertos de un contenedor que solo está en una red interna:
+  # declarados en cada servicio, como antes, ninguno respondía desde el host y
+  # `make ingest`, `make ask`, la API, Prometheus y Grafana fallaban con conexión
+  # rechazada. Los publica `gateway`, la única que está además en la red `edge`, y
+  # reenvía cada puerto al servicio por la red interna.
+  #
   # Todos los puertos se publican solo en 127.0.0.1: Qdrant no tiene autenticación
   # (cualquiera que lo alcance puede leer o borrar la colección), la API no tiene
   # control de acceso en /ingest y Grafana arranca con admin/admin. Publicados sin IP,
@@ -12,8 +20,6 @@ services:
     restart: unless-stopped
     volumes:
       - ./qdrant_storage:/qdrant/storage
-    ports:
-      - "127.0.0.1:6333:6333"
     networks:
       - rag_internal
 
@@ -33,8 +39,6 @@ services:
     volumes:
       - ${HF_CACHE_DIR:-./.cache/huggingface}:/models/hf:ro
       - ./data:/app/data:ro
-    ports:
-      - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
       - qdrant
     gpus: all
@@ -47,8 +51,6 @@ services:
     volumes:
       - ./configs/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus_data:/prometheus
-    ports:
-      - "127.0.0.1:9090:9090"
     networks:
       - rag_internal
 
@@ -62,11 +64,36 @@ services:
       - ./configs/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./configs/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - ./grafana_storage:/var/lib/grafana
-    ports:
-      - "127.0.0.1:3000:3000"
     networks:
       - rag_internal
+
+  # Reenvío TCP (nginx stream) de los puertos del host a los servicios de la red
+  # interna; ver configs/gateway/nginx.conf.
+  gateway:
+    image: nginx:1.30.8-alpine
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /run
+      - /var/cache/nginx
+    volumes:
+      - ./configs/gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:9090:9090"
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+      - qdrant
+      - prometheus
+      - grafana
+    networks:
+      - rag_internal
+      - edge
 
 networks:
   rag_internal:
     internal: true
+  # Solo para que Docker publique los puertos de `gateway` en el host.
+  edge: {}

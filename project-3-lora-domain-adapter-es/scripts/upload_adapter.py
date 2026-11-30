@@ -38,8 +38,14 @@ def main() -> None:
     if not readme.exists():
         shutil.copy2(ROOT / "model_card" / "README.md", readme)
 
+    private = args.private == "true"
     api = HfApi()
-    api.create_repo(repo_id=args.repo_id, repo_type="model", private=args.private == "true", exist_ok=True)
+    api.create_repo(repo_id=args.repo_id, repo_type="model", private=private, exist_ok=True)
+    # create_repo(exist_ok=True) no toca la visibilidad de un repo que ya existe: con
+    # --private true sobre uno público se publicaba en él sin ningún aviso.
+    api.update_repo_settings(repo_id=args.repo_id, repo_type="model", private=private)
+    # Puede acabar de cambiarla en un repo que ya existía: que se vea antes de subir.
+    print(f"Visibilidad de {args.repo_id}: {'privado' if private else 'público'}")
     api.upload_folder(
         repo_id=args.repo_id,
         repo_type="model",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +15,26 @@ cli = typer.Typer()
 
 
 def load_generation_pipeline(cfg: dict, adapter_path: str | None = None) -> tuple[Any, Any]:
+    """Tokenizer y modelo base con el adapter, si lo hay.
+
+    Un `adapter_path` que no existe era un modelo base en silencio: `--adapter-path`
+    con una errata generaba con el base y la respuesta no decía nada. Ahora falla, antes
+    de cargar el modelo. Sin `adapter_path` se usa `<output_dir>/adapter`; si aún no se
+    ha entrenado se sigue generando con el base (sirve de comparación), pero avisando:
+    `make eval` medía el base como si fuera el LoRA.
+    """
+    adapter = Path(adapter_path) if adapter_path else Path(cfg["output_dir"]) / "adapter"
+    if adapter_path and not adapter.exists():
+        raise FileNotFoundError(f"No existe el adapter: {adapter}")
     tokenizer = load_tokenizer(cfg["model_name"])
     model = load_base_model(cfg["model_name"], load_in_4bit=bool(cfg.get("load_in_4bit", True)))
-    adapter = adapter_path or str(Path(cfg["output_dir"]) / "adapter")
-    if Path(adapter).exists():
-        model = PeftModel.from_pretrained(model, adapter)
+    if adapter.exists():
+        model = PeftModel.from_pretrained(model, str(adapter))
+    else:
+        print(
+            f"Aviso: no hay adapter en {adapter}; se genera con el modelo base {cfg['model_name']} sin LoRA.",
+            file=sys.stderr,
+        )
     return tokenizer, model
 
 
