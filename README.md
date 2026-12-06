@@ -69,3 +69,7 @@ escribe para el Space parte de `pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime` y
   - Proyecto 1: Space Docker demo con Qdrant local mode.
   - Proyecto 2: Space Docker en modo demo/mock; el sandbox real requiere Docker daemon local.
   - Proyecto 3: repositorio de modelo con los pesos LoRA y model card.
+
+## Licencia
+
+[MIT](LICENSE).
